@@ -11,6 +11,7 @@ import os
 import random
 import re
 import sqlite3
+import statistics
 import time
 from datetime import datetime, timezone
 from urllib.parse import urljoin, urlparse
@@ -58,6 +59,21 @@ LIQUID_KEYWORDS = [
     "sony", "canon", "nikon", "fuji", "gopro", "insta360", "lumix", "objektiv", "fotoaparát", "fotoaparat", "kamera",
     "rtx", "gtx", "radeon", "geforce", "nvidia", "grafick", "herní", "gaming", "notebook", "laptop",
 ]
+# ===================================================================
+
+# --- Статистика цен Bazoš ---
+PRICES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bazos_prices.json")
+PRICES_MAX_PER_KEY = 40
+PRICES_MAX_KEYS = 5000
+PRICES_STATS_MIN_SAMPLES = 3
+PRICES_LOOKUP_MAX_CANDIDATES = 5
+# слова, которые не помогают опознать модель
+PRICE_KEY_STOPWORDS = set("""
+a v ve na pro s se za z do od po při jako nebo i jen už také velmi super top nový nová nové
+novy nova nove použitý použitá použité pouzity pouzita pouzite originál original kompletní kompletni
+funkční funkcni nefunkční nefunkcni bez záruky zaruky se zárukou zarukou
+cz sk praha brno ostrava plzeň plzen liberec olomouc
+""".split())
 # ===================================================================
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bazos_seen.db")
@@ -118,6 +134,186 @@ def db_is_seen(conn, ad_id):
 def db_mark(conn, ad_id):
     conn.execute("INSERT OR IGNORE INTO seen (id, ts) VALUES (?, ?)", (ad_id, int(time.time())))
     conn.commit()
+
+
+# ---------------------- СТАТИСТИКА ЦЕН BAZOŠ ----------------------
+def load_prices():
+    """Формат: {"<key>": {"prices": [{"id": "...", "price": 12345, "ts": 1700000000}, ...]}}"""
+    try:
+        with open(PRICES_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return {}
+        return data
+    except FileNotFoundError:
+        return {}
+    except Exception as e:
+        log("⚠ не удалось прочитать %s: %s" % (PRICES_PATH, e))
+        return {}
+
+
+def save_prices(data):
+    try:
+        tmp = PRICES_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp, PRICES_PATH)
+    except Exception as e:
+        log("⚠ не удалось сохранить %s: %s" % (PRICES_PATH, e))
+
+
+def title_words(title):
+    """Нормализованные информативные слова названия."""
+    t = (title or "").lower()
+    t = re.sub(r"[^\w\s]+", " ", t, flags=re.UNICODE)
+    words = []
+    for w in t.split():
+        if len(w) < 2:
+            continue
+        if w in PRICE_KEY_STOPWORDS:
+            continue
+        words.append(w)
+    return words
+
+
+def title_key(title):
+    """Ключ группировки: до 4 самых «информативных» слов названия (длинные вперёд)."""
+    words = title_words(title)
+    if not words:
+        return ""
+    # убираем дубли, оставляем порядок, но приоритет — более длинные слова (обычно модель)
+    seen = set()
+    uniq = [w for w in words if not (w in seen or seen.add(w))]
+    top = sorted(uniq, key=lambda w: (-len(w), w))[:4]
+    return " ".join(sorted(top))
+
+
+def remember_bazos_price(ad, data):
+    """Сохраняет цену лота Bazoš в статистику (без дублей по ID, до PRICES_MAX_PER_KEY на ключ)."""
+    if ad.get("source") != "bazos":
+        return
+    price = ad.get("price")
+    if not isinstance(price, int) or price < MIN_PRICE_CZK:
+        return
+    title_l = (ad.get("title") or "").lower()
+    for w in STOP_WORDS:
+        if w in title_l:
+            return
+    key = title_key(ad.get("title") or "")
+    if not key:
+        return
+    bucket = data.setdefault(key, {"prices": []})
+    if not isinstance(bucket, dict):
+        bucket = {"prices": []}
+        data[key] = bucket
+    plist = bucket.setdefault("prices", [])
+    ad_id = str(ad.get("id") or "")
+    if not ad_id:
+        return
+    for e in plist:
+        if e.get("id") == ad_id:
+            return
+    plist.append({"id": ad_id, "price": int(price), "ts": int(time.time())})
+    if len(plist) > PRICES_MAX_PER_KEY:
+        plist.sort(key=lambda e: e.get("ts", 0))
+        del plist[:len(plist) - PRICES_MAX_PER_KEY]
+    # не даём файлу бесконечно расти по числу ключей
+    if len(data) > PRICES_MAX_KEYS:
+        def last_ts(item):
+            b = item[1]
+            ps = b.get("prices") if isinstance(b, dict) else None
+            if not ps:
+                return 0
+            return max((p.get("ts", 0) for p in ps), default=0)
+        ordered = sorted(data.items(), key=last_ts)
+        for k, _ in ordered[:len(data) - PRICES_MAX_KEYS]:
+            data.pop(k, None)
+
+
+def _similarity(a_words, b_words):
+    if not a_words or not b_words:
+        return 0.0
+    sa, sb = set(a_words), set(b_words)
+    if not sa or not sb:
+        return 0.0
+    inter = sa & sb
+    if not inter:
+        return 0.0
+    # коэффициент Жаккара, но с усилением за совпадение редких/длинных слов
+    jac = len(inter) / len(sa | sb)
+    rare_bonus = sum(1 for w in inter if len(w) >= 5) / max(len(sa), 1)
+    return jac + 0.15 * rare_bonus
+
+
+def lookup_price_stats(title, data):
+    """Возвращает (stats_dict_or_None, key_used, sample_ids)."""
+    if not isinstance(data, dict) or not data:
+        return None, None, []
+    words = title_words(title)
+    if not words:
+        return None, None, []
+    # берём только ключи, у которых есть пересечение по словам (быстрый отсев)
+    wordset = set(words)
+    candidates = []
+    for key, bucket in data.items():
+        if not isinstance(bucket, dict):
+            continue
+        kws = key.split()
+        if not kws or not (set(kws) & wordset):
+            continue
+        sim = _similarity(words, kws)
+        if sim <= 0:
+            continue
+        candidates.append((sim, key, bucket))
+    if not candidates:
+        return None, None, []
+    candidates.sort(key=lambda x: -x[0])
+    candidates = candidates[:PRICES_LOOKUP_MAX_CANDIDATES]
+
+    # собираем цены из нескольких ближайших ключей, без дублей по id лота
+    seen_ids = set()
+    prices = []
+    used_keys = []
+    for _, key, bucket in candidates:
+        plist = bucket.get("prices") or []
+        added = 0
+        for e in plist:
+            eid = e.get("id")
+            p = e.get("price")
+            if not eid or not isinstance(p, int) or p < MIN_PRICE_CZK:
+                continue
+            if eid in seen_ids:
+                continue
+            seen_ids.add(eid)
+            prices.append(p)
+            added += 1
+        if added:
+            used_keys.append(key)
+    if len(prices) < PRICES_STATS_MIN_SAMPLES:
+        return None, None, []
+    prices.sort()
+    med = int(statistics.median(prices))
+    stats = {
+        "n": len(prices),
+        "median": med,
+        "min": prices[0],
+        "max": prices[-1],
+        "p25": prices[int(len(prices) * 0.25)],
+        "p75": prices[int(len(prices) * 0.75)],
+        "keys": used_keys,
+    }
+    return stats, ", ".join(used_keys), prices
+
+
+def format_stats_for_prompt(stats):
+    if not stats:
+        return "нет (недостаточно данных по этому товару на Bazoš)"
+    return (
+        "Bazoš: %d похожих лотов, медиана %d Kč, минимум %d Kč, максимум %d Kč "
+        "(25-й перцентиль %d Kč, 75-й перцентиль %d Kč). "
+        "Ключи группировки: %s"
+    ) % (stats["n"], stats["median"], stats["min"], stats["max"],
+         stats["p25"], stats["p75"], ", ".join(stats["keys"]))
 
 
 # ----------------------------- СЕТЬ -------------------------------
@@ -832,9 +1028,14 @@ PROMPT = """Ты — опытный чешский реселлер электр
 Город / доставка: {city}
 Описание: {desc}
 
+ФАКТИЧЕСКАЯ СТАТИСТИКА ЦЕН BAZOŠ ПО ПОХОЖИМ ЛОТАМ (если есть):
+{bazos_stats}
+
 ОЦЕНКА РЫНКА (estimated_market_used_czk):
-- Это ТОЛЬКО реальная цена быстрой продажи Б/У товара на Bazoš/Aukro в конце 2026 года —
-  за сколько он реально уйдёт за 1–3 дня. НИКОГДА не сравнивай с ценой нового товара в магазине.
+- Если дана статистика Bazoš по похожим лотам (>= 3 шт.), ориентируйся В ПЕРВУЮ ОЧЕРЕДЬ на неё:
+  медиану и реальный диапазон б/у цен на Bazoš, а не на завышенные ожидания продавцов и не на цены новых товаров.
+- Если данных Bazoš мало (< 3 лотов) или они нерелевантны, оценивай рынок б/у осторожно —
+  это ТОЛЬКО реальная цена быстрой продажи Б/У товара на Bazoš/Aukro в конце 2026 года.
 - Бери НИЖНЮЮ границу цены быстрой продажи, а не средние хотелки продавцов и не старые цены прошлых лет.
 - Версии только с eSIM (США) и аккумулятор со здоровьем ниже 85% оценивай ещё на 15–20% дешевле.
 - Для аукциона цена — это ТЕКУЩАЯ ставка: итоговая цена может вырасти, будь осторожен с оценкой.
@@ -845,6 +1046,8 @@ PROMPT = """Ты — опытный чешский реселлер электр
 - скидка 36–44% — deal_score 8;
 - 9 или 10 ставь ТОЛЬКО если цена ниже б/у рынка на 45–50% и более
   и чистая прибыль при перепродаже составит от 2500 Kč и выше.
+- Если статистика Bazoš показывает широкий разброс цен, опирайся на медиану и нижнюю часть диапазона,
+  а не на максимум.
 
 ЛИКВИДНОСТЬ (is_liquid) — жёсткий фильтр:
 - is_liquid = true ТОЛЬКО для товаров, которые легко продать за 1–3 дня: игровые консоли
@@ -858,8 +1061,10 @@ PROMPT = """Ты — опытный чешский реселлер электр
 (стиральные и сушильные машины, холодильники, посудомойки, плиты, телевизоры от 43 дюймов и больше)
 ставь "is_target_item": false и "is_liquid": false.
 
-СКАМ: если цена подозрительно низкая для этой модели, продавец зовёт в WhatsApp/Telegram, просит предоплату
-или текст похож на шаблон мошенника — ставь deal_score не выше 3 и начни summary_ru с «⚠️ Возможен скам».
+СКАМ: помечай "⚠️ Возможен скам" в начале summary_ru и ставь deal_score не выше 3 ТОЛЬКО при наличии
+реальных признаков скама: продавец просит предоплату, уводит в WhatsApp/Telegram, присылает подозрительные
+ссылки на «оплату», текст — типовой шаблон мошенника. НЕ считай скамом объявление только потому, что цена
+ниже средней на 15–25% — это нормальная скидка, особенно если статистика Bazoš подтверждает такой уровень цен.
 
 Верни СТРОГО JSON без пояснений и без markdown:
 {{"is_target_item": bool, "is_broken": bool, "is_liquid": bool,
@@ -881,11 +1086,12 @@ def sale_info(ad):
     return "Bazoš (обычное объявление)"
 
 
-def ask_gemini(ad, desc):
+def ask_gemini(ad, desc, bazos_stats_text=""):
     """Перебирает модели из GEMINI_MODELS по очереди. Первая, что вернула 200 и
     валидный JSON, — результат. Если не ответила ни одна — None (лот не пишем в базу)."""
     prompt = PROMPT.format(title=ad["title"], price=ad["price"], city=ad["city"] or "?",
-                           desc=desc or "(пусто)", sale_info=sale_info(ad))
+                           desc=desc or "(пусто)", sale_info=sale_info(ad),
+                           bazos_stats=bazos_stats_text or "нет")
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json"},
@@ -893,10 +1099,10 @@ def ask_gemini(ad, desc):
     for model in GEMINI_MODELS:
         url = GEMINI_URL.format(model=model)
         try:
-            r = requests.post(url, json=payload, timeout=15,
+            r = requests.post(url, json=payload, timeout=20,
                               headers={"Content-Type": "application/json", "x-goog-api-key": GEMINI_API_KEY})
         except requests.exceptions.Timeout:
-            log("  модель %s недоступна (таймаут 15 с), пробую следующую..." % model)
+            log("  модель %s недоступна (таймаут 20 с), пробую следующую..." % model)
             continue
         except Exception as e:
             log("  модель %s недоступна (%s), пробую следующую..." % (model, type(e).__name__))
@@ -972,13 +1178,17 @@ def tg_header(ad):
     return "🔥 [Bazoš] %s" % ad["title"]
 
 
-def tg_deal(ad, g, photo):
+def tg_deal(ad, g, photo, bazos_stats=None):
     market = int(g["estimated_market_used_czk"])
     saving = market - ad["price"]
+    extra = ""
+    if bazos_stats:
+        extra = "\n📈 Bazoš статистика: %d лотов, медиана %d Kč (диапазон %d–%d Kč)" % (
+            bazos_stats["n"], bazos_stats["median"], bazos_stats["min"], bazos_stats["max"])
     text = ("%s\n\n💰 Цена: %s Kč\n📊 Рынок (б/у): ~%s Kč\n💸 Экономия: ~%s Kč (%d%%)\n"
-            "⭐ Оценка: %s/10\n📍 %s\n\n%s\n\n🔗 %s") % (
+            "⭐ Оценка: %s/10\n📍 %s%s\n\n%s\n\n🔗 %s") % (
         tg_header(ad), ad["price"], market, saving, round(saving * 100 / market),
-        g.get("deal_score"), ad["city"] or "—", g.get("summary_ru", ""), ad["url"])
+        g.get("deal_score"), ad["city"] or "—", extra, g.get("summary_ru", ""), ad["url"])
     if photo:
         ok = tg_api("sendPhoto", {"chat_id": TELEGRAM_CHAT_ID, "photo": photo,
                                   "caption": text[:1000]})
@@ -989,7 +1199,7 @@ def tg_deal(ad, g, photo):
 
 
 # ------------------------------ ЛОГИКА ----------------------------
-def evaluate(conn, ad, sb=None):
+def evaluate(conn, ad, sb=None, prices_data=None):
     """Открывает лот, спрашивает Gemini, шлёт в Telegram при успехе. Возвращает True,
     если лот обработан (можно помечать как просмотренный)."""
     src = ad.get("source", "bazos")
@@ -1021,20 +1231,30 @@ def evaluate(conn, ad, sb=None):
     if not desc and src == "aukro":
         desc = "(описание недоступно — оценивай осторожно, при сомнениях снижай deal_score)"
 
-    g = ask_gemini(ad, desc)
+    # статистика цен Bazoš по похожим лотам (по названию)
+    bazos_stats = None
+    if isinstance(prices_data, dict) and prices_data:
+        stats, key, _ = lookup_price_stats(ad["title"], prices_data)
+        if stats:
+            bazos_stats = stats
+            log("  📈 статистика Bazoš: n=%d, медиана=%d, диапазон=%d–%d Kč (%s)" % (
+                stats["n"], stats["median"], stats["min"], stats["max"], key))
+
+    stats_text = format_stats_for_prompt(bazos_stats) if bazos_stats else ""
+    g = ask_gemini(ad, desc, stats_text)
     if not isinstance(g, dict):
         log("  ✗ Gemini не дал ответ, лот будет проверен позже")
         return False
     log("  Gemini: %s" % json.dumps(g, ensure_ascii=False))
     if is_good_deal(ad, g):
         log("  ✅ ВЫГОДНАЯ НАХОДКА — отправляю в Telegram")
-        tg_deal(ad, g, photo)
+        tg_deal(ad, g, photo, bazos_stats)
     else:
         log("  — не проходит критерии, пропускаю")
     return True
 
 
-def handle_new_ads(conn, new_ads, first_run, counter, sb=None):
+def handle_new_ads(conn, new_ads, first_run, counter, sb=None, prices_data=None):
     """Общая обработка новых лотов (Bazoš и Aukro). counter[0] — сколько тестовых проверок осталось."""
     for ad in new_ads:
         ok, reason = passes_prefilter(ad)
@@ -1046,16 +1266,16 @@ def handle_new_ads(conn, new_ads, first_run, counter, sb=None):
             if counter[0] > 0:
                 counter[0] -= 1
                 log("  [первый запуск] тестовая проверка через Gemini")
-                if evaluate(conn, ad, sb):
+                if evaluate(conn, ad, sb, prices_data):
                     db_mark(conn, ad["id"])
             else:
                 db_mark(conn, ad["id"])  # тихо сохраняем как просмотренное
             continue
-        if evaluate(conn, ad, sb):
+        if evaluate(conn, ad, sb, prices_data):
             db_mark(conn, ad["id"])
 
 
-def run_cycle(conn, first_run):
+def run_cycle(conn, first_run, prices_data):
     counter = [FIRST_RUN_TEST_COUNT if first_run else 0]
     for cat in CATEGORY_URLS:
         log("Категория: %s" % cat)
@@ -1105,12 +1325,20 @@ def run_cycle(conn, first_run):
                 log("  ✗ ошибка при листании страниц: %s" % e)
 
         log("  карточек собрано: %d, подходит по цене: %d" % (total, len(ads)))
+
+        # сохраняем все свежие цены Bazoš в статистику (без дублей по ID)
+        before = len(prices_data)
+        for a in ads:
+            remember_bazos_price(a, prices_data)
+        if len(prices_data) != before or ads:
+            save_prices(prices_data)
+
         new_ads = [a for a in ads if not db_is_seen(conn, a["id"])]
         log("  новых: %d" % len(new_ads))
-        handle_new_ads(conn, new_ads, first_run, counter)
+        handle_new_ads(conn, new_ads, first_run, counter, prices_data=prices_data)
 
 
-def run_cycle_aukro(conn, sb=None):
+def run_cycle_aukro(conn, sb=None, prices_data=None):
     aukro_first = not db_has_prefix(conn, "aukro_")
     counter = [FIRST_RUN_TEST_COUNT if aukro_first else 0]
     if aukro_first:
@@ -1139,15 +1367,19 @@ def run_cycle_aukro(conn, sb=None):
                 " и времени" if stream == "auction" else "", len(ads)))
             new_ads = [a for a in ads if not db_is_seen(conn, a["id"])]
             log("  новых: %d" % len(new_ads))
-            handle_new_ads(conn, new_ads, aukro_first, counter, sb)
+            handle_new_ads(conn, new_ads, aukro_first, counter, sb, prices_data)
 
 
 def main():
-    log("Старт. База: %s" % DB_PATH)
+    log("Старт. База: %s, статистика цен: %s" % (DB_PATH, PRICES_PATH))
     if not GEMINI_API_KEY:
         log("⚠ GEMINI_API_KEY пуст — запросы к Gemini вернут 401/403")
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         log("⚠ TELEGRAM_BOT_TOKEN или TELEGRAM_CHAT_ID не заданы — уведомления не будут отправлены")
+
+    prices_data = load_prices()
+    log("Статистика цен загружена: %d ключей" % len(prices_data))
+
     conn = db_connect()
     first_run = db_count(conn) == 0
     if first_run:
@@ -1155,7 +1387,7 @@ def main():
 
     # Один полный проход: Bazoš, затем Aukro. Ошибка/429 на одной площадке не мешает другой.
     try:
-        run_cycle(conn, first_run)
+        run_cycle(conn, first_run, prices_data)
     except RateLimited as e:
         log("⚠ 429 Too Many Requests на Bazoš (%s) — завершаю проход, следующий запуск повторит" % e)
     except Exception as e:
@@ -1168,10 +1400,10 @@ def main():
                 # одна общая сессия браузера на весь проход: cookie cf_clearance сохраняется
                 with SB(uc=True, xvfb=True) as sb:
                     browser_started = True
-                    run_cycle_aukro(conn, sb)
+                    run_cycle_aukro(conn, sb, prices_data)
             else:
                 log("SeleniumBase не установлен — Aukro через requests (Cloudflare может блокировать)")
-                run_cycle_aukro(conn)
+                run_cycle_aukro(conn, None, prices_data)
         except RateLimited as e:
             log("⚠ 429 Too Many Requests на Aukro (%s) — завершаю проход, следующий запуск повторит" % e)
         except Exception as e:
@@ -1179,12 +1411,13 @@ def main():
             if SB is not None and not browser_started:
                 log("  браузер не запустился — пробую Aukro через requests")
                 try:
-                    run_cycle_aukro(conn)
+                    run_cycle_aukro(conn, None, prices_data)
                 except Exception as e2:
                     log("⚠ Ошибка прохода Aukro (requests): %s" % e2)
 
+    save_prices(prices_data)
     conn.close()
-    log("Проход завершён")
+    log("Проход завершён. Ключей статистики цен: %d" % len(prices_data))
 
 
 if __name__ == "__main__":
