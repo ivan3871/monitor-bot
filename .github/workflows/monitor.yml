@@ -21,7 +21,9 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: pip install requests beautifulsoup4
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb
+          pip install requests beautifulsoup4 seleniumbase
 
       - name: Run monitor
         env:
