@@ -18,6 +18,11 @@ from urllib.parse import urljoin, urlparse
 import requests
 from bs4 import BeautifulSoup
 
+try:
+    from seleniumbase import SB
+except ImportError:
+    SB = None
+
 # ============================ НАСТРОЙКИ ============================
 CATEGORY_URLS = ["https://elektro.bazos.cz/", "https://mobil.bazos.cz/", "https://pc.bazos.cz/", "https://foto.bazos.cz/"]
 MIN_PRICE_CZK = 1500          # верхнего потолка цены нет
@@ -129,6 +134,34 @@ def fetch(url, delay=None, referer=None):
     if r.encoding is None or r.encoding.lower() == "iso-8859-1":
         r.encoding = "utf-8"
     return r
+
+
+class HtmlPage(object):
+    """Минимальный аналог requests.Response для HTML, полученного через браузер."""
+    def __init__(self, text, status_code=200):
+        self.text = text
+        self.status_code = status_code
+
+
+CF_MARKERS = ("Just a moment", "Enable JavaScript")
+
+
+def fetch_aukro_html(url, sb=None):
+    """HTML страницы Aukro (категория или лот). С sb — через антидетект-браузер SeleniumBase
+    (обход Cloudflare «Just a moment...»), без sb — прежним запросом через requests."""
+    if sb is None:
+        return fetch(url, referer="https://aukro.cz/")
+    pause()
+    sb.uc_open_with_reconnect(url, reconnect_time=4)
+    html = sb.get_page_source()
+    if any(m in html for m in CF_MARKERS):
+        log("  Cloudflare: жду завершения проверки браузера...")
+        sb.sleep(4)
+        html = sb.get_page_source()
+    # проверка не пройдена: маркеры остались, а данных страницы (ng-state / jsonld) нет
+    if any(m in html for m in CF_MARKERS) and 'id="ng-state"' not in html and 'id="jsonld-LISTING"' not in html:
+        return HtmlPage(html, 403)
+    return HtmlPage(html, 200)
 
 
 def page_text_preview(html, n=300):
@@ -956,14 +989,14 @@ def tg_deal(ad, g, photo):
 
 
 # ------------------------------ ЛОГИКА ----------------------------
-def evaluate(conn, ad):
+def evaluate(conn, ad, sb=None):
     """Открывает лот, спрашивает Gemini, шлёт в Telegram при успехе. Возвращает True,
     если лот обработан (можно помечать как просмотренный)."""
     src = ad.get("source", "bazos")
     log("  → открываю лот: %s (%s Kč)" % (ad["title"][:60], ad["price"]))
     html = ""
     try:
-        r = fetch(ad["url"], referer="https://aukro.cz/" if src == "aukro" else None)
+        r = fetch_aukro_html(ad["url"], sb) if src == "aukro" else fetch(ad["url"])
         if r.status_code == 200:
             html = r.text
         else:
@@ -1001,7 +1034,7 @@ def evaluate(conn, ad):
     return True
 
 
-def handle_new_ads(conn, new_ads, first_run, counter):
+def handle_new_ads(conn, new_ads, first_run, counter, sb=None):
     """Общая обработка новых лотов (Bazoš и Aukro). counter[0] — сколько тестовых проверок осталось."""
     for ad in new_ads:
         ok, reason = passes_prefilter(ad)
@@ -1013,12 +1046,12 @@ def handle_new_ads(conn, new_ads, first_run, counter):
             if counter[0] > 0:
                 counter[0] -= 1
                 log("  [первый запуск] тестовая проверка через Gemini")
-                if evaluate(conn, ad):
+                if evaluate(conn, ad, sb):
                     db_mark(conn, ad["id"])
             else:
                 db_mark(conn, ad["id"])  # тихо сохраняем как просмотренное
             continue
-        if evaluate(conn, ad):
+        if evaluate(conn, ad, sb):
             db_mark(conn, ad["id"])
 
 
@@ -1077,7 +1110,7 @@ def run_cycle(conn, first_run):
         handle_new_ads(conn, new_ads, first_run, counter)
 
 
-def run_cycle_aukro(conn):
+def run_cycle_aukro(conn, sb=None):
     aukro_first = not db_has_prefix(conn, "aukro_")
     counter = [FIRST_RUN_TEST_COUNT if aukro_first else 0]
     if aukro_first:
@@ -1088,7 +1121,7 @@ def run_cycle_aukro(conn):
             label = "Kup teď" if stream == "kupte" else "аукционы ≤%d мин" % AUKRO_AUCTION_MAX_MINUTES
             log("Aukro [%s]: %s" % (label, url))
             try:
-                r = fetch(url, referer="https://aukro.cz/")
+                r = fetch_aukro_html(url, sb)
                 if r.status_code != 200:
                     aukro_diag(r)
                     continue
@@ -1106,7 +1139,7 @@ def run_cycle_aukro(conn):
                 " и времени" if stream == "auction" else "", len(ads)))
             new_ads = [a for a in ads if not db_is_seen(conn, a["id"])]
             log("  новых: %d" % len(new_ads))
-            handle_new_ads(conn, new_ads, aukro_first, counter)
+            handle_new_ads(conn, new_ads, aukro_first, counter, sb)
 
 
 def main():
@@ -1125,12 +1158,26 @@ def main():
         log("⚠ Неожиданная ошибка прохода Bazoš: %s" % e)
 
     if AUKRO_ENABLED:
+        browser_started = False
         try:
-            run_cycle_aukro(conn)
+            if SB is not None:
+                # одна общая сессия браузера на весь проход: cookie cf_clearance сохраняется
+                with SB(uc=True, xvfb=True) as sb:
+                    browser_started = True
+                    run_cycle_aukro(conn, sb)
+            else:
+                log("SeleniumBase не установлен — Aukro через requests (Cloudflare может блокировать)")
+                run_cycle_aukro(conn)
         except RateLimited as e:
             log("⚠ 429 Too Many Requests на Aukro (%s) — завершаю проход, следующий запуск повторит" % e)
         except Exception as e:
             log("⚠ Ошибка прохода Aukro: %s" % e)
+            if SB is not None and not browser_started:
+                log("  браузер не запустился — пробую Aukro через requests")
+                try:
+                    run_cycle_aukro(conn)
+                except Exception as e2:
+                    log("⚠ Ошибка прохода Aukro (requests): %s" % e2)
 
     conn.close()
     log("Проход завершён")
