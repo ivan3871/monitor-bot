@@ -152,7 +152,7 @@ def fetch_aukro_html(url, sb=None):
     if sb is None:
         return fetch(url, referer="https://aukro.cz/")
     pause()
-    sb.uc_open_with_reconnect(url, reconnect_time=4)
+    sb.uc_open_with_reconnect(url, reconnect_time=12)
     html = sb.get_page_source()
     if any(m in html for m in CF_MARKERS):
         log("  Cloudflare: жду завершения проверки браузера...")
