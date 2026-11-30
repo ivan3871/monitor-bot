@@ -28,14 +28,14 @@ CATEGORY_URLS = ["https://elektro.bazos.cz/", "https://mobil.bazos.cz/", "https:
 MIN_PRICE_CZK = 1500          # верхнего потолка цены нет
 STOP_WORDS = ["koupím", "poptávka", "sháním", "na náhradní díly", "na díly", "nefunkční", "jen obal", "pouze obal", "jen krabice", "prázdná krabice", "kryt"]
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-GEMINI_MODELS = ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
-TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
-TELEGRAM_CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
+GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash"]
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 CHECK_INTERVAL_SEC = 120
 RUN_ONCE = False
 
 # --- Aukro.cz ---
-AUKRO_ENABLED = True
+AUKRO_ENABLED = False
 AUKRO_CATEGORY_URLS = [
     "https://aukro.cz/elektronika",
     "https://aukro.cz/mobily-a-gps",
@@ -152,13 +152,11 @@ def fetch_aukro_html(url, sb=None):
     if sb is None:
         return fetch(url, referer="https://aukro.cz/")
     pause()
-    sb.uc_open_with_reconnect(url, reconnect_time=12)
+    sb.uc_open_with_reconnect(url, reconnect_time=4)
     html = sb.get_page_source()
     if any(m in html for m in CF_MARKERS):
         log("  Cloudflare: жду завершения проверки браузера...")
-        for _ in range(8):
-            if not any(k in sb.get_page_source() for k in ("Just a moment","Performing security","Waiting for aukro")): break
-            sb.sleep(2)
+        sb.sleep(4)
         html = sb.get_page_source()
     # проверка не пройдена: маркеры остались, а данных страницы (ng-state / jsonld) нет
     if any(m in html for m in CF_MARKERS) and 'id="ng-state"' not in html and 'id="jsonld-LISTING"' not in html:
@@ -905,7 +903,7 @@ def ask_gemini(ad, desc):
             continue
 
         if r.status_code != 200:
-            log("  модель %s недоступна (%s), пробую следующую..." % (model, r.status_code))
+            log("  модель %s недоступна (HTTP %s), пробую следующую..." % (model, r.status_code))
             continue
 
         try:
@@ -1148,6 +1146,8 @@ def main():
     log("Старт. База: %s" % DB_PATH)
     if not GEMINI_API_KEY:
         log("⚠ GEMINI_API_KEY пуст — запросы к Gemini вернут 401/403")
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        log("⚠ TELEGRAM_BOT_TOKEN или TELEGRAM_CHAT_ID не заданы — уведомления не будут отправлены")
     conn = db_connect()
     first_run = db_count(conn) == 0
     if first_run:
@@ -1168,8 +1168,6 @@ def main():
                 # одна общая сессия браузера на весь проход: cookie cf_clearance сохраняется
                 with SB(uc=True, xvfb=True) as sb:
                     browser_started = True
-                    fetch_aukro_html("https://aukro.cz", sb)
-                    fetch_aukro_html("https://aukro.cz", sb)
                     run_cycle_aukro(conn, sb)
             else:
                 log("SeleniumBase не установлен — Aukro через requests (Cloudflare может блокировать)")
@@ -1186,7 +1184,6 @@ def main():
                     log("⚠ Ошибка прохода Aukro (requests): %s" % e2)
 
     conn.close()
-    tg_text("OK: Bazos + Aukro scan done")
     log("Проход завершён")
 
 
