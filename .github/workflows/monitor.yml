@@ -44,7 +44,12 @@ jobs:
 
       - name: Commit updated database
         run: |
+          rm -rf downloaded_files
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add bazos_seen.db
-          git diff --quiet && git diff --staged --quiet || (git commit -m "Update seen listings DB" && git push)
+          git add bazos_seen.db bazos_prices.json
+          if ! git diff --staged --quiet; then
+            git commit -m "Update seen listings DB and prices"
+            git pull --rebase --autostash origin main
+            git push
+          fi
