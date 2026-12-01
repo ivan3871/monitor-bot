@@ -38,10 +38,8 @@ SEARCH_KEYWORDS = [
 ]
 
 CATEGORY_URLS = [
-    "https://elektro.bazos.cz/",
     "https://mobil.bazos.cz/",
     "https://pc.bazos.cz/",
-    "https://foto.bazos.cz/",
 ]
 BAZOS_SEARCH_URL = ("https://www.bazos.cz/search.php?hledat={query}"
                     "&rubriky=www&hlokalita=&humkreis=25&cenaod=&cenado=&order=")
@@ -55,7 +53,7 @@ HARD_STOP_WORDS = [
     "na díly", "na dily", "náhradní díly", "nahradni dily",
     "nefunkční", "nefunkcni", "rozbitý", "rozbity",
     "prasklý", "praskly", "poškozený", "poskozeny",
-    "blokovaný", "blokovany", "icloud", "mdm",
+    "blokovaný", "blokovany", "mdm",
 ]
 
 # Стоп-слова, проверяются ТОЛЬКО в заголовке (в описании это могут быть комплектующие)
@@ -99,6 +97,7 @@ GEMINI_URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
 TELEGRAM_MIN_DEAL_SCORE = 9
 TELEGRAM_MIN_DISCOUNT_RATIO = 0.30
 TELEGRAM_MIN_PROFIT_CZK = 1500
+MEDIAN_MAX_ABOVE_RATIO = 0.20   # при статистике Bazoš (n >= 3) оценка рынка не выше медианы модели + 20%
 TELEGRAM_MAX_PHONE_ITEMS_PER_RUN = 8
 
 AUKRO_MIN_AUCTION_BID_CZK = 300
@@ -496,10 +495,11 @@ def format_stats_for_prompt(stats):
     mods = ", ".join(sorted(sig["mods"])) or "без модификаций"
     return (
         "Точное совпадение модели: %s %s (%s, память: %s). "
-        "%d лотов на Bazoš, медиана %d Kč, минимум %d Kč, максимум %d Kč "
-        "(25-й перцентиль %d Kč, 75-й перцентиль %d Kč)."
+        "ОРИЕНТИР — МЕДИАНА по этой модели: %d Kč (%d лотов на Bazoš, цены продавцов). "
+        "Справочно: 25–75 перцентиль %d–%d Kč. Крайние значения (минимум %d Kč, максимум %d Kč) "
+        "НЕ ориентир: минимум часто — дефектные или приманки, максимум — завышенные хотелки."
     ) % (sig["device"].upper(), sig["model"], mods, sig["storage"] or "не указана",
-         stats["n"], stats["median"], stats["min"], stats["max"], stats["p25"], stats["p75"])
+         stats["median"], stats["n"], stats["p25"], stats["p75"], stats["min"], stats["max"])
 
 
 # ----------------------------- СЕТЬ -------------------------------
@@ -1441,10 +1441,12 @@ Aukro.cz и Sbazar.cz. Сейчас 2026 год, оценивай актуаль
 {bazos_stats}
 
 ОЦЕНКА РЫНКА (estimated_market_used_czk):
-- Сравнивай с РЕАЛЬНОЙ минимальной/средней ценой Б/У на Bazoš/Aukro/Sbazar в Чехии,
+- Сравнивай с РЕАЛЬНОЙ типичной («серединной») ценой Б/У на Bazoš/Aukro/Sbazar в Чехии,
   а НЕ с ценой нового товара в магазине.
-- Если дана точная статистика Bazoš (n >= 3) — ориентируйся на её медиану и нижнюю часть
-  диапазона этой конкретной модели. НЕ подмешивай другие модели.
+- Если дана точная статистика Bazoš (n >= 3) — БАЗОВЫЙ ОРИЕНТИР б/у рынка = МЕДИАНА по этой
+  конкретной модели, а не минимум и не максимум. Скорректируй медиану с учётом состояния,
+  комплектации (коробка, зарядка, гарантия, чеки) и ревизии/поколения устройства (память, версия,
+  год). Итоговая оценка не должна превышать медиану более чем на ~20%. НЕ подмешивай другие модели.
 - Если точной статистики нет — оценивай осторожно по общим знаниям рынка б/у.
 - Для аукциона цена — текущая ставка, финальная может вырасти.
 - Версии только с eSIM (США) и батарея < 85% оценивай на 15–20% дешевле.
@@ -1481,13 +1483,21 @@ FALSE во всех остальных случаях, в том числе:
 
 Опечатки («512 kB» вместо «512 GB») — НЕ скам, просто упомяни в summary_ru.
 
+iCloud: формулировки «odhlášený iCloud», «bez iCloud», «iCloud odpojen» — это НОРМАЛЬНО, само слово
+iCloud не дефект. is_broken=true или скам — только при реальных признаках блокировки или кражи:
+«zamčený iCloud», «Activation Lock», «blokovaný», MDM, чужие документы/чек, подозрение на краденое.
+
 is_liquid=true для: консолей (PS5, Xbox, Switch OLED, Steam Deck), дронов DJI (Avata, Mini, Air, Mavic),
 умных очков (Ray-Ban Meta), VR (Meta Quest, Oculus), техники Apple (iPhone, MacBook M-серии, iPad Pro/Air,
-Apple Watch, AirPods Pro/Max), часов Garmin, экшн-камер (GoPro, Insta360), проекторов, популярных
-фото/видеокамер и объективов (Sony, Canon), мощных игровых ноутбуков и видеокарт RTX/Radeon.
+Apple Watch, AirPods Pro/Max), часов Garmin, современных экшн-камер (GoPro, Insta360), проекторов,
+мощных игровых ноутбуков и видеокарт RTX/Radeon.
 
 is_liquid=false для нишевого/устаревшего/бытовой техники/крупногабарита (стиралки, холодильники,
 посудомойки, плиты, ТВ от 43"). Для крупной техники is_target_item=false.
+
+ФОТОТЕХНИКА: старые и нишевые фотоаппараты, плёночные и среднеформатные камеры, обычную фотооптику
+(объективы, зеркалки и беззеркалки без особого спроса) помечай is_liquid=false. Современные экшн-камеры
+(GoPro, Insta360) и другую популярную ликвидную технику оценивай как обычно.
 
 Верни СТРОГО JSON без пояснений и без markdown:
 {{"is_target_item": bool, "is_broken": bool, "is_liquid": bool,
@@ -1522,6 +1532,23 @@ def ask_gemini(ad, desc, bazos_stats_text=""):
 
 
 # ------------------------------ ПРОВЕРКА СДЕЛКИ ------------------------------
+def apply_median_anchor(g, stats):
+    """При статистике Bazoš (n >= 3) базовый ориентир — медиана модели: оценка рынка от Gemini
+    не может превышать медиану более чем на MEDIAN_MAX_ABOVE_RATIO (мин/макс в расчёте не участвуют)."""
+    if not stats or not isinstance(g, dict):
+        return g
+    try:
+        market = int(g.get("estimated_market_used_czk") or 0)
+    except (TypeError, ValueError):
+        return g
+    cap = int(stats["median"] * (1 + MEDIAN_MAX_ABOVE_RATIO))
+    if market > cap:
+        log("  ⚖ рынок от Gemini %d Kč выше медианы Bazoš (%d Kč) более чем на %d%% — ограничиваю до %d Kč" % (
+            market, stats["median"], int(MEDIAN_MAX_ABOVE_RATIO * 100), cap))
+        g["estimated_market_used_czk"] = cap
+    return g
+
+
 def check_deal_criteria(ad, g, bazos_stats=None):
     try:
         market = int(g.get("estimated_market_used_czk") or 0)
@@ -1558,11 +1585,6 @@ def check_deal_criteria(ad, g, bazos_stats=None):
     profit = market - price
     if profit < TELEGRAM_MIN_PROFIT_CZK:
         return False, "выгода %d Kč < %d Kč" % (profit, TELEGRAM_MIN_PROFIT_CZK)
-
-    if bazos_stats and market > bazos_stats["max"] * 1.25:
-        adjusted_market = int((market + bazos_stats["median"]) / 2)
-        if adjusted_market - price < TELEGRAM_MIN_PROFIT_CZK:
-            return False, "рынок завышен (market=%d > Bazoš max=%d)" % (market, bazos_stats["max"])
 
     return True, ""
 
@@ -1664,6 +1686,7 @@ def evaluate(conn, ad, sb=None, prices_data=None):
         log("  ✗ Gemini не дал ответ")
         return False
 
+    g = apply_median_anchor(g, bazos_stats)
     fp = make_fingerprint(ad, desc=desc or ad.get("snippet", ""))
 
     ok, reason = check_deal_criteria(ad, g, bazos_stats)
