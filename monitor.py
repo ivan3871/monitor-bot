@@ -76,17 +76,21 @@ ACCESSORY_BUNDLE_PHRASES = [
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 
-# Список моделей будет заполнен динамически в main() через models.list.
-# Пока не заполнен — эти значения используются как база для фильтрации.
-GEMINI_FALLBACK_MODELS = [
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
+# ЖЁСТКИЙ белый список лёгких flash-моделей (порядок = приоритет). Других моделей скрипт не использует.
+ALLOWED_GEMINI_MODELS = [
+    "gemini-3.1-flash-lite",
+    "gemini-3.1-flash-lite-preview",
+    "gemini-3-flash-preview",
     "gemini-flash-latest",
-    "gemini-2.0-flash-lite",
+    "gemini-3.5-flash",
 ]
-GEMINI_MODELS = list(GEMINI_FALLBACK_MODELS)
-GEMINI_MODEL_BLACKLIST = set()
+# Рабочий список: в main() сверяется с models.list (остаются только доступные ключу модели из белого списка).
+GEMINI_MODELS = list(ALLOWED_GEMINI_MODELS)
+GEMINI_MODEL_BLACKLIST = set()     # постоянный блэклист — только после HTTP 404
 _MODEL_COOLDOWN = {}
+GEMINI_MAX_CONSECUTIVE_429 = 3     # столько 429 подряд на одном лоте — прерываем перебор моделей
+GEMINI_GLOBAL_COOLDOWN_SEC = 30    # общий cooldown Gemini API после этого
+_GEMINI_GLOBAL_COOLDOWN_UNTIL = [0.0]
 
 GEMINI_LIST_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 GEMINI_URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
@@ -1172,6 +1176,16 @@ def _title_is_bundle(title_l):
     return False
 
 
+def _compile_stop_re(words):
+    """Стоп-слово должно начинаться с границы слова: «poškozený» не режет «nepoškozený»,
+    «blokovaný» — «neblokovaný», «kryt» — «zakryté», «kabel» — «bezkabelový»."""
+    return re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True)) + ")")
+
+
+_HARD_STOP_RE = _compile_stop_re(HARD_STOP_WORDS)
+_TITLE_STOP_RE = _compile_stop_re(TITLE_ONLY_STOP_WORDS)
+
+
 def hard_prefilter(ad, keyword=None):
     """Возвращает (ok, reason). Режет мусор ДО Gemini.
     - HARD_STOP_WORDS проверяются в title + snippet.
@@ -1191,16 +1205,16 @@ def hard_prefilter(ad, keyword=None):
         return False, "цена %s < %s Kč" % (price, MIN_PRICE_CZK)
 
     # 2. HARD_STOP_WORDS — в заголовке и описании
-    for w in HARD_STOP_WORDS:
-        if w in text_l:
-            return False, "стоп-слово «%s»" % w
+    m = _HARD_STOP_RE.search(text_l)
+    if m:
+        return False, "стоп-слово «%s»" % m.group(0)
 
     # 3. TITLE_ONLY_STOP_WORDS — только в заголовке, и не блокируем комплекты
     is_bundle = _title_is_bundle(title_l)
     if not is_bundle:
-        for w in TITLE_ONLY_STOP_WORDS:
-            if w in title_l:
-                return False, "аксессуар в заголовке «%s»" % w
+        m = _TITLE_STOP_RE.search(title_l)
+        if m:
+            return False, "аксессуар в заголовке «%s»" % m.group(0)
 
     # 4. Нерелевантный мусор
     for w in _NON_DEVICE_KEYWORDS:
@@ -1214,92 +1228,52 @@ def hard_prefilter(ad, keyword=None):
     return True, ""
 
 
-# --------- ДИНАМИЧЕСКОЕ ОПРЕДЕЛЕНИЕ ДОСТУПНЫХ МОДЕЛЕЙ ----------
-_MODEL_RANK_PATTERNS = [
-    ("gemini-2.5-flash", 100),
-    ("gemini-2.0-flash", 90),
-    ("gemini-flash-latest", 85),
-    ("gemini-2.5-flash-lite", 80),
-    ("gemini-2.0-flash-lite", 75),
-    ("gemini-2.5-pro", 60),
-    ("gemini-2.0-pro", 55),
-    ("gemini-pro-latest", 50),
-    ("gemini-1.5-flash", 40),
-    ("gemini-1.5-pro", 35),
-]
-
-
-def _model_rank(name):
-    low = name.lower()
-    for pref, rank in _MODEL_RANK_PATTERNS:
-        if low == pref or low.startswith(pref + "-") or low.startswith(pref + "."):
-            return rank
-    if "flash" in low:
-        return 30
-    if "pro" in low:
-        return 20
-    return 10
-
-
+# --------- СВЕРКА БЕЛОГО СПИСКА С ДОСТУПНЫМИ МОДЕЛЯМИ ----------
 def _model_is_usable(model):
-    if model in GEMINI_MODEL_BLACKLIST:
-        return False
-    low = model.lower()
-    bad = ("tts", "transcribe", "live", "embedding", "imagen", "veo",
-           "image", "audio", "computer", "exp", "thinking")
-    for b in bad:
-        if b in low:
-            return False
-    return True
+    """Модель пригодна, если она не в постоянном блэклисте (туда попадают только по HTTP 404)."""
+    return model not in GEMINI_MODEL_BLACKLIST
 
 
 def discover_gemini_models():
-    """Один раз за прогон: получаем список доступных моделей generateContent,
-    фильтруем и сортируем по рангу (flash первыми). При неудаче — fallback."""
+    """Один раз за прогон: сверяем ALLOWED_GEMINI_MODELS с /v1beta/models и оставляем только те,
+    что реально доступны ключу (порядок приоритета — как в белом списке). Никакие другие модели
+    не добавляются. Если сверка не удалась — используется весь белый список (404 уберёт лишние)."""
     global GEMINI_MODELS
+    GEMINI_MODELS = list(ALLOWED_GEMINI_MODELS)
     if not GEMINI_API_KEY:
-        log("⚠ GEMINI_API_KEY пуст — использую fallback-список моделей")
-        GEMINI_MODELS = list(GEMINI_FALLBACK_MODELS)
+        log("⚠ GEMINI_API_KEY пуст — использую белый список моделей без сверки")
         return GEMINI_MODELS
+    available = set()
+    page_token = None
     try:
-        r = requests.get(GEMINI_LIST_URL, timeout=REQUEST_TIMEOUT,
-                         headers={"x-goog-api-key": GEMINI_API_KEY})
+        for _ in range(5):
+            params = {"pageSize": 1000}
+            if page_token:
+                params["pageToken"] = page_token
+            r = requests.get(GEMINI_LIST_URL, params=params, timeout=REQUEST_TIMEOUT,
+                             headers={"x-goog-api-key": GEMINI_API_KEY})
+            if r.status_code != 200:
+                log("⚠ models.list HTTP %s: %s — белый список без сверки" % (r.status_code, r.text[:150]))
+                return GEMINI_MODELS
+            data = r.json()
+            for m in data.get("models", []):
+                name = m.get("name") or ""
+                if name.startswith("models/"):
+                    name = name[len("models/"):]
+                if name and "generateContent" in (m.get("supportedGenerationMethods") or []):
+                    available.add(name)
+            page_token = data.get("nextPageToken")
+            if not page_token:
+                break
     except Exception as e:
-        log("⚠ models.list: сетевая ошибка %s — fallback" % type(e).__name__)
-        GEMINI_MODELS = list(GEMINI_FALLBACK_MODELS)
+        log("⚠ models.list: %s — белый список без сверки" % type(e).__name__)
         return GEMINI_MODELS
-    if r.status_code != 200:
-        log("⚠ models.list HTTP %s: %s" % (r.status_code, r.text[:150]))
-        GEMINI_MODELS = list(GEMINI_FALLBACK_MODELS)
+    chosen = [mn for mn in ALLOWED_GEMINI_MODELS if mn in available]
+    if not chosen:
+        log("⚠ ни одной модели из белого списка нет в models.list — использую белый список как есть")
         return GEMINI_MODELS
-    try:
-        data = r.json()
-    except Exception as e:
-        log("⚠ models.list вернул не-JSON: %s — fallback" % e)
-        GEMINI_MODELS = list(GEMINI_FALLBACK_MODELS)
-        return GEMINI_MODELS
-    available = []
-    for m in data.get("models", []):
-        name = m.get("name") or ""
-        if name.startswith("models/"):
-            name = name[len("models/"):]
-        if not name:
-            continue
-        methods = m.get("supportedGenerationMethods") or []
-        if "generateContent" not in methods:
-            continue
-        if not _model_is_usable(name):
-            continue
-        if not name.startswith("gemini"):
-            continue
-        available.append(name)
-    if not available:
-        log("⚠ models.list вернул 0 доступных generateContent-моделей — fallback")
-        GEMINI_MODELS = list(GEMINI_FALLBACK_MODELS)
-        return GEMINI_MODELS
-    available.sort(key=lambda n: -_model_rank(n))
-    GEMINI_MODELS = available
-    log("Доступные модели Gemini: %s" % ", ".join(GEMINI_MODELS[:10]))
+    GEMINI_MODELS = chosen
+    log("Модели Gemini (белый список ∩ доступные ключу): %s" % ", ".join(GEMINI_MODELS))
     return GEMINI_MODELS
 
 
@@ -1345,7 +1319,7 @@ def _safe_json_load(text):
 def _post_gemini(model, prompt):
     if _is_model_in_cooldown(model):
         log("  модель %s в cooldown, пропускаю" % model)
-        return None, 429
+        return None, -1
 
     url = GEMINI_URL.format(model=model)
     payload = {
@@ -1394,6 +1368,13 @@ def _post_gemini(model, prompt):
 
 
 def _call_with_fallback(prompt, skip_model=None):
+    """Перебирает модели из белого списка. 3 ошибки HTTP 429 подряд на одном лоте — прерываем перебор,
+    ставим общий cooldown Gemini на GEMINI_GLOBAL_COOLDOWN_SEC и возвращаем (None, None)."""
+    left = _GEMINI_GLOBAL_COOLDOWN_UNTIL[0] - time.time()
+    if left > 0:
+        log("  ⏸ Gemini на общем cooldown (ещё %d с) — лот проверю в следующий раз" % int(left))
+        return None, None
+    consecutive_429 = 0
     for model in GEMINI_MODELS:
         if skip_model and model == skip_model:
             continue
@@ -1404,8 +1385,17 @@ def _call_with_fallback(prompt, skip_model=None):
         data, status = _post_gemini(model, prompt)
         if isinstance(data, dict):
             return data, model
-        if status in (429, 503, 500, 502, 504, None):
-            pause_medium()
+        if status == 429:
+            consecutive_429 += 1
+            if consecutive_429 >= GEMINI_MAX_CONSECUTIVE_429:
+                _GEMINI_GLOBAL_COOLDOWN_UNTIL[0] = time.time() + GEMINI_GLOBAL_COOLDOWN_SEC
+                log("  ⛔ %d × HTTP 429 подряд — общий cooldown Gemini %d с, лот пропускаю" % (
+                    consecutive_429, GEMINI_GLOBAL_COOLDOWN_SEC))
+                return None, None
+            continue
+        consecutive_429 = 0
+        if status in (500, 502, 503, 504, None):
+            pause_short()
     return None, None
 
 
@@ -1549,8 +1539,8 @@ def check_deal_criteria(ad, g, bazos_stats=None):
         return False, "is_target_item=false"
     if g.get("is_liquid") is not True:
         return False, "is_liquid=false"
-    if g.get("is_broken") is True:
-        return False, "is_broken=true"
+    if g.get("is_broken") is not False:
+        return False, "is_broken не false"
     if not should_notify:
         return False, "should_notify=false"
     if score < TELEGRAM_MIN_DEAL_SCORE:
@@ -1860,13 +1850,20 @@ def run_cycle_aukro(conn, sb=None, prices_data=None, phone_state=None):
             return True
         try:
             r = fetch_aukro_html(url, sb)
-            if r.status_code in (403, 408):
+            blocked = (r.status_code in (403, 408, 503)
+                       or (r.status_code == 200 and any(m in r.text for m in CF_MARKERS)
+                           and 'id="ng-state"' not in r.text and 'id="jsonld-LISTING"' not in r.text))
+            if blocked:
+                log("  ✗ Aukro [%s]: Cloudflare/HTTP %s" % (label, r.status_code))
                 if cf_fail():
                     return True
                 return False
             if r.status_code != 200:
                 return False
             ads, stats = parse_aukro(r.text, stream)
+        except TimeBudgetExceeded as e:
+            log("⏱ %s — Aukro прекращён" % e)
+            return True
         except RateLimited:
             raise
         except Exception as e:
@@ -1905,55 +1902,68 @@ def main():
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         log("⚠ TELEGRAM_BOT_TOKEN/CHAT_ID не заданы")
 
-    # Один раз за прогон: получаем реально доступные модели Gemini
-    discover_gemini_models()
-
-    prices_data = load_prices()
-    log("Статистика цен: %d ключей" % len(prices_data))
-
-    conn = db_connect()
-    first_run = db_count(conn) == 0
-    if first_run:
-        log("База пуста: первый запуск")
-
-    phone_state = {"count": 0}
-
+    prices_data = None   # None, пока файл не прочитан: пустым словарём его не затираем
+    conn = None
     try:
-        run_cycle_bazos(conn, first_run, prices_data, phone_state)
-    except TimeBudgetExceeded as e:
-        log("⏱ %s — завершаю Bazoš" % e)
-    except RateLimited as e:
-        log("⚠ 429 на Bazoš (%s)" % e)
-    except Exception as e:
-        log("⚠ ошибка Bazoš: %s" % e)
+        # Один раз за прогон: сверяем белый список моделей с доступными ключу
+        discover_gemini_models()
 
-    if AUKRO_ENABLED:
+        prices_data = load_prices()
+        log("Статистика цен: %d ключей" % len(prices_data))
+
+        conn = db_connect()
+        first_run = db_count(conn) == 0
+        if first_run:
+            log("База пуста: первый запуск")
+
+        phone_state = {"count": 0}
+
         try:
-            check_time_budget("aukro_start")
-            browser_started = False
-            if SB is not None:
-                try:
-                    with SB(uc=True, xvfb=True) as sb:
-                        browser_started = True
-                        run_cycle_aukro(conn, sb, prices_data, phone_state)
-                except Exception as e:
-                    log("⚠ ошибка Aukro (браузер): %s" % e)
-                    if not browser_started:
-                        run_cycle_aukro(conn, None, prices_data, phone_state)
-            else:
-                log("SeleniumBase нет — Aukro через requests")
-                run_cycle_aukro(conn, None, prices_data, phone_state)
+            run_cycle_bazos(conn, first_run, prices_data, phone_state)
         except TimeBudgetExceeded as e:
-            log("⏱ %s — Aukro не запускаю" % e)
+            log("⏱ %s — завершаю Bazoš" % e)
         except RateLimited as e:
-            log("⚠ 429 на Aukro (%s)" % e)
+            log("⚠ 429 на Bazoš (%s)" % e)
         except Exception as e:
-            log("⚠ ошибка Aukro: %s" % e)
+            log("⚠ ошибка Bazoš: %s" % e)
 
-    save_prices(prices_data)
-    conn.close()
-    log("Проход завершён за %d с. Ключей статистики: %d" % (
-        int(time.time() - RUN_START_TS), len(prices_data)))
+        if AUKRO_ENABLED:
+            try:
+                check_time_budget("aukro_start")
+                browser_started = False
+                if SB is not None:
+                    try:
+                        with SB(uc=True, xvfb=True) as sb:
+                            browser_started = True
+                            run_cycle_aukro(conn, sb, prices_data, phone_state)
+                    except (TimeBudgetExceeded, RateLimited):
+                        raise
+                    except Exception as e:
+                        log("⚠ ошибка Aukro (браузер): %s" % e)
+                        if not browser_started:
+                            run_cycle_aukro(conn, None, prices_data, phone_state)
+                else:
+                    log("SeleniumBase нет — Aukro через requests")
+                    run_cycle_aukro(conn, None, prices_data, phone_state)
+            except TimeBudgetExceeded as e:
+                log("⏱ %s — Aukro прекращён" % e)
+            except RateLimited as e:
+                log("⚠ 429 на Aukro (%s)" % e)
+            except Exception as e:
+                log("⚠ ошибка Aukro: %s" % e)
+    except TimeBudgetExceeded as e:
+        log("⏱ %s" % e)
+    finally:
+        # что бы ни случилось (в т.ч. истёк таймер): сохраняем статистику цен и закрываем базу
+        if prices_data is not None:
+            save_prices(prices_data)
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        log("Проход завершён за %d с. Ключей статистики: %d" % (
+            int(time.time() - RUN_START_TS), len(prices_data or {})))
 
 
 if __name__ == "__main__":
