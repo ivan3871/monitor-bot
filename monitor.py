@@ -6,6 +6,7 @@ monitor.py — мониторинг Bazoš.cz и Aukro.cz + оценка чер�
 Запуск (a-Shell):  pip install requests beautifulsoup4   затем   python monitor.py
 """
 
+import hashlib
 import json
 import os
 import random
@@ -32,18 +33,15 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 
 GEMINI_MODEL_PREFERRED = "gemini-3.5-flash-lite"
 GEMINI_MODEL_PREFIXES = ("gemini-",)
-# Исключаем голосовые/служебные модели, на которых бессмысленно тратить запросы
 GEMINI_MODEL_EXCLUDE_SUBSTRINGS = ("tts", "transcribe", "live", "embedding", "imagen", "veo")
 GEMINI_MODEL_BLACKLIST = set()
 
 ESCALATE_SCORE = 8
 
-# Критерии отправки в Telegram
 TELEGRAM_MIN_DEAL_SCORE = 8
 TELEGRAM_MIN_PROFIT_CZK = 1200
 TELEGRAM_MIN_DISCOUNT_RATIO = 0.15
 
-# Кэши и состояние переключения моделей
 _MODEL_LIST_CACHE = None
 _MODEL_ORDER = None
 _ESCALATION_MODEL = None
@@ -55,8 +53,6 @@ CHECK_INTERVAL_SEC = 120
 RUN_ONCE = False
 
 # --- Aukro.cz ---
-# Включаем мониторинг Aukro. При первом запуске в GitHub Actions он может
-# ругаться на Cloudflare — это нормально, в логе будет диагностика.
 AUKRO_ENABLED = True
 AUKRO_CATEGORY_URLS = [
     "https://aukro.cz/mobilni-telefony",
@@ -64,7 +60,6 @@ AUKRO_CATEGORY_URLS = [
     "https://aukro.cz/foto",
     "https://aukro.cz/elektronika",
 ]
-# Два потока: свежие «Kup teď» и аукционы с ближайшим завершением (до 2 часов)
 AUKRO_STREAMS = [
     ("kupte", "?sort=startingTime:desc&buyNow=true"),
     ("auction", "?sort=endingTime:asc&auction=true"),
@@ -96,6 +91,9 @@ GEMINI_LIST_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 RATE_LIMIT_PAUSE_SEC = 300
 FIRST_RUN_TEST_COUNT = 2
 
+# Отпечаток дублей: сколько дней считаем дубль «свежим» и в пределах какого окна искать
+FINGERPRINT_WINDOW_DAYS = 14
+
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -108,6 +106,11 @@ session.headers.update(HEADERS)
 
 AD_HREF_RE = re.compile(r"/inzerat/(\d+)")
 PRICE_RE = re.compile(r"(\d{1,3}(?:[\s\u00a0.]\d{3})+|\d+)(?:[.,]\d{1,2})?\s*(?:Kč|CZK)", re.I)
+# Эмодзи и невидимые символы — вычищаем перед хэшированием отпечатка
+_NON_TEXT_RE = re.compile(
+    "[" "\U0001F300-\U0001FAFF" "\U00002600-\U000027BF" "\U0001F000-\U0001F0FF" "\uFE0F\u200B-\u200F\u2060" "]+",
+    flags=re.UNICODE,
+)
 
 
 class RateLimited(Exception):
@@ -125,7 +128,21 @@ def pause():
 # ------------------------------ БАЗА ------------------------------
 def db_connect():
     conn = sqlite3.connect(DB_PATH)
-    conn.execute("CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, ts INTEGER)")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS seen (
+            id TEXT PRIMARY KEY,
+            ts INTEGER,
+            fingerprint TEXT,
+            fp_ts INTEGER
+        )
+    """)
+    # для старых баз без колонок — добавим
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(seen)")}
+    if "fingerprint" not in cols:
+        conn.execute("ALTER TABLE seen ADD COLUMN fingerprint TEXT")
+    if "fp_ts" not in cols:
+        conn.execute("ALTER TABLE seen ADD COLUMN fp_ts INTEGER")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_seen_fp ON seen(fingerprint)")
     conn.commit()
     return conn
 
@@ -142,9 +159,57 @@ def db_is_seen(conn, ad_id):
     return conn.execute("SELECT 1 FROM seen WHERE id=?", (ad_id,)).fetchone() is not None
 
 
-def db_mark(conn, ad_id):
-    conn.execute("INSERT OR IGNORE INTO seen (id, ts) VALUES (?, ?)", (ad_id, int(time.time())))
-    conn.commit()
+def db_fingerprint_seen(conn, fp):
+    """True, если такой fingerprint встречался за последние FINGERPRINT_WINDOW_DAYS."""
+    if not fp:
+        return False
+    cutoff = int(time.time()) - FINGERPRINT_WINDOW_DAYS * 86400
+    row = conn.execute(
+        "SELECT 1 FROM seen WHERE fingerprint=? AND fp_ts>=? LIMIT 1", (fp, cutoff)
+    ).fetchone()
+    return row is not None
+
+
+def db_mark(conn, ad_id, fingerprint=None):
+    """Пишет запись СРАЗУ с commit (чтобы упавший процесс не потерял уже обработанные лоты).
+    Если запись с таким id уже есть — обновляем fingerprint/fp_ts, если он новый."""
+    now = int(time.time())
+    try:
+        conn.execute(
+            "INSERT OR IGNORE INTO seen (id, ts, fingerprint, fp_ts) VALUES (?, ?, ?, ?)",
+            (ad_id, now, fingerprint, now if fingerprint else None),
+        )
+        if fingerprint:
+            conn.execute(
+                "UPDATE seen SET fingerprint=?, fp_ts=? WHERE id=? AND (fingerprint IS NULL OR fingerprint='')",
+                (fingerprint, now, ad_id),
+            )
+        conn.commit()
+    except Exception as e:
+        log("  ⚠ ошибка записи в базу (id=%s): %s" % (ad_id, e))
+
+
+# ---------------------------- ОТПЕЧАТОК ---------------------------
+def _normalize_text(s):
+    """Нижний регистр, без эмодзи, без лишних пробелов и пунктуации."""
+    if not s:
+        return ""
+    s = _NON_TEXT_RE.sub(" ", s)
+    s = s.lower()
+    s = re.sub(r"[^\w\s]+", " ", s, flags=re.UNICODE)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def make_fingerprint(ad, desc=""):
+    """Хэш отпечатка товара: нормализованный заголовок + цена + первые 120 симв. описания.
+    Сделан так, чтобы одно и то же объявление, перевыставленное с новым ID/URL, имело тот же fingerprint."""
+    title_norm = _normalize_text(ad.get("title") or "")
+    price = ad.get("price")
+    desc_src = desc or ad.get("snippet") or ""
+    desc_norm = _normalize_text(desc_src)[:120]
+    raw = "%s|%s|%s" % (title_norm, price if price is not None else "", desc_norm)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 # ---------------- ИДЕНТИФИКАЦИЯ МОДЕЛИ (для статистики) ------------
@@ -1499,12 +1564,27 @@ def evaluate(conn, ad, sb=None, prices_data=None):
         return False
     log("  Gemini: %s" % json.dumps(g, ensure_ascii=False))
 
+    # вычисляем отпечаток от полного описания + заголовка + цены
+    fp = make_fingerprint(ad, desc=desc or ad.get("snippet", ""))
+
     ok, reason = check_deal_criteria(ad, g, bazos_stats)
     if ok:
+        # перед отправкой ещё раз проверяем дубль по отпечатку
+        if db_fingerprint_seen(conn, fp):
+            log("  ⊘ пропускаю дубль (уже отправлялось ранее), записываю новый id в базу")
+            db_mark(conn, ad["id"], fingerprint=fp)
+            return True
         log("  ✅ ВЫГОДНАЯ НАХОДКА — отправляю в Telegram")
-        tg_deal(ad, g, photo, bazos_stats)
+        sent = tg_deal(ad, g, photo, bazos_stats)
+        if sent:
+            db_mark(conn, ad["id"], fingerprint=fp)
+        else:
+            # отправка не удалась — записываем id, но fingerprint, чтобы попробовать ещё раз в следующий прогон
+            log("  ⚠ Telegram не принял сообщение — помечаю id, fingerprint не пишу")
+            db_mark(conn, ad["id"], fingerprint=None)
     else:
         log("  — пропускаю (%s)" % reason)
+        db_mark(conn, ad["id"], fingerprint=fp)
     return True
 
 
@@ -1513,19 +1593,21 @@ def handle_new_ads(conn, new_ads, first_run, counter, sb=None, prices_data=None)
         ok, reason = passes_prefilter(ad)
         if not ok:
             log("  × %s: %s" % (ad["title"][:50], reason))
-            db_mark(conn, ad["id"])
+            fp = make_fingerprint(ad, desc=ad.get("snippet", ""))
+            db_mark(conn, ad["id"], fingerprint=fp)
             continue
         if first_run:
             if counter[0] > 0:
                 counter[0] -= 1
                 log("  [первый запуск] тестовая проверка через Gemini")
                 if evaluate(conn, ad, sb, prices_data):
-                    db_mark(conn, ad["id"])
+                    db_mark(conn, ad["id"])  # evaluate уже сам пишет fingerprint
             else:
-                db_mark(conn, ad["id"])
+                fp = make_fingerprint(ad, desc=ad.get("snippet", ""))
+                db_mark(conn, ad["id"], fingerprint=fp)
             continue
         if evaluate(conn, ad, sb, prices_data):
-            db_mark(conn, ad["id"])
+            pass  # запись уже сделана внутри evaluate()
 
 
 def run_cycle(conn, first_run, prices_data):
