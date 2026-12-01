@@ -26,13 +26,11 @@ except ImportError:
     SB = None
 
 # ============================ НАСТРОЙКИ ============================
-# Жёсткий таймер на весь прогон — чтобы GitHub Actions не висел 30+ минут
-MAX_RUNTIME_SECONDS = 300          # 5 минут максимум
-REQUEST_TIMEOUT = 9                # таймаут сетевых запросов
-GEMINI_TIMEOUT = 12                # таймаут запроса к Gemini
-GEMINI_COOLDOWN_SEC = 20           # короткий cooldown при 429/503 (не 60с!)
+MAX_RUNTIME_SECONDS = 300
+REQUEST_TIMEOUT = 9
+GEMINI_TIMEOUT = 12
+GEMINI_COOLDOWN_SEC = 18
 
-# Ключевые слова: Bazoš и Aukro ищутся и по общим категориям, и по этим запросам
 SEARCH_KEYWORDS = [
     "Ray-Ban Meta", "DJI", "Avata", "Mini 4", "PlayStation 5", "PS5", "Meta Quest",
     "Oculus", "Apple Watch", "AirPods", "Garmin", "GoPro", "Insta360", "projektor",
@@ -50,43 +48,61 @@ BAZOS_SEARCH_URL = ("https://www.bazos.cz/search.php?hledat={query}"
 
 MIN_PRICE_CZK = 1500
 
-# Стоп-слова: и в заголовке, и в описании. Всё в lowercase, поиск подстрокой.
-STOP_WORDS = [
+# Стоп-слова, проверяются и в заголовке, и в описании
+HARD_STOP_WORDS = [
     "poptávám", "poptavka", "koupím", "koupim", "sháním", "shanim",
     "pronájem", "pronajem", "půjčím", "pujcim",
     "na díly", "na dily", "náhradní díly", "nahradni dily",
     "nefunkční", "nefunkcni", "rozbitý", "rozbity",
     "prasklý", "praskly", "poškozený", "poskozeny",
     "blokovaný", "blokovany", "icloud", "mdm",
-    "kryt", "pouzdro", "obal", "řemínek", "reminek",
 ]
 
-# Дополнительные признаки «только аксессуар» — если в заголовке нет самого устройства
-ACCESSORY_ONLY_WORDS = ["nabíječka", "nabijecka", "kabel", "kablik", "dokovací stanice", "dock"]
+# Стоп-слова, проверяются ТОЛЬКО в заголовке (в описании это могут быть комплектующие)
+TITLE_ONLY_STOP_WORDS = [
+    "kryt", "pouzdro", "obal", "řemínek", "reminek",
+    "krabice", "nabíječka", "nabijecka", "kabel", "kablik",
+    "dokovací stanice", "dock",
+]
+
+# Фразы-исключения: если в заголовке это встречается, значит продаётся комплект, а не аксессуар
+ACCESSORY_BUNDLE_PHRASES = [
+    "s nabíjecím pouzdrem", "s nabijecim pouzdrem",
+    "s pouzdrem", "s krytem", "s obalem",
+    "včetně pouzdra", "vcetne pouzdra",
+    "včetně krabice", "vcetne krabice",
+    "s krabicí", "s krabici",
+]
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 
-# Только быстрые текстовые модели. Никаких image/audio/tts/computer-use.
-GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
-GEMINI_MODEL_PREFERRED = GEMINI_MODELS[0]
+# Список моделей будет заполнен динамически в main() через models.list.
+# Пока не заполнен — эти значения используются как база для фильтрации.
+GEMINI_FALLBACK_MODELS = [
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
+    "gemini-flash-latest",
+    "gemini-2.0-flash-lite",
+]
+GEMINI_MODELS = list(GEMINI_FALLBACK_MODELS)
 GEMINI_MODEL_BLACKLIST = set()
-_ESCALATION_MODEL = None
+_MODEL_COOLDOWN = {}
 
-# Пороги отправки в Telegram — «только жир»
-TELEGRAM_MIN_DEAL_SCORE = 9                 # deal_score >= 9
-TELEGRAM_MIN_DISCOUNT_RATIO = 0.30          # цена <= рынок * 0.70 (скидка >= 30%)
-TELEGRAM_MIN_PROFIT_CZK = 1500              # реальная выгода не меньше 1500 Kč
-TELEGRAM_MAX_PHONE_ITEMS_PER_RUN = 8        # ограничим iPhone/телефоны, чтобы не жрали время
+GEMINI_LIST_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+GEMINI_URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
+              "{model}:generateContent")
+
+TELEGRAM_MIN_DEAL_SCORE = 9
+TELEGRAM_MIN_DISCOUNT_RATIO = 0.30
+TELEGRAM_MIN_PROFIT_CZK = 1500
+TELEGRAM_MAX_PHONE_ITEMS_PER_RUN = 8
 
 AUKRO_MIN_AUCTION_BID_CZK = 300
-AUKRO_MAX_CONSECUTIVE_CF_ERRORS = 3         # после 3 подряд 403/таймаутов — стоп Aukro
-
-_MODEL_COOLDOWN = {}
+AUKRO_MAX_CONSECUTIVE_CF_ERRORS = 3
 
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
-# --- Aukro.cz ---
 AUKRO_ENABLED = True
 AUKRO_CATEGORY_URLS = [
     "https://aukro.cz/mobilni-telefony",
@@ -118,8 +134,6 @@ PRICES_MAX_KEYS = 5000
 PRICES_STATS_MIN_SAMPLES = 3
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bazos_seen.db")
-GEMINI_URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
-              "{model}:generateContent")
 
 FIRST_RUN_TEST_COUNT = 2
 FINGERPRINT_WINDOW_DAYS = 14
@@ -141,8 +155,8 @@ _NON_TEXT_RE = re.compile(
     flags=re.UNICODE,
 )
 
-# Глобальный таймер прогона
 RUN_START_TS = time.time()
+CHECKED_THIS_RUN = set()
 
 
 class RateLimited(Exception):
@@ -410,7 +424,7 @@ def remember_bazos_price(ad, data):
     if not isinstance(price, int) or price < MIN_PRICE_CZK:
         return
     title_l = (ad.get("title") or "").lower()
-    for w in STOP_WORDS:
+    for w in HARD_STOP_WORDS + TITLE_ONLY_STOP_WORDS:
         if w in title_l:
             return
     sig = extract_model_signature(ad.get("title") or "")
@@ -1150,8 +1164,18 @@ _NON_DEVICE_KEYWORDS = [
 ]
 
 
+def _title_is_bundle(title_l):
+    """True, если в заголовке есть фраза «с чехлом/кейсом», т.е. это комплект, а не сам чехол."""
+    for p in ACCESSORY_BUNDLE_PHRASES:
+        if p in title_l:
+            return True
+    return False
+
+
 def hard_prefilter(ad, keyword=None):
-    """Возвращает (ok, reason). Режет мусор ДО Gemini."""
+    """Возвращает (ok, reason). Режет мусор ДО Gemini.
+    - HARD_STOP_WORDS проверяются в title + snippet.
+    - TITLE_ONLY_STOP_WORDS проверяются ТОЛЬКО в title (если это не комплект)."""
     title = (ad.get("title") or "")
     snippet = (ad.get("snippet") or "")
     title_l = title.lower()
@@ -1166,19 +1190,19 @@ def hard_prefilter(ad, keyword=None):
     if price < MIN_PRICE_CZK:
         return False, "цена %s < %s Kč" % (price, MIN_PRICE_CZK)
 
-    # 2. Стоп-слова
-    for w in STOP_WORDS:
+    # 2. HARD_STOP_WORDS — в заголовке и описании
+    for w in HARD_STOP_WORDS:
         if w in text_l:
             return False, "стоп-слово «%s»" % w
 
-    # 3. Только аксессуар (когда в заголовке нет самого устройства)
-    sig = extract_model_signature(title)
-    if sig is None:
-        for w in ACCESSORY_ONLY_WORDS:
-            if w in title_l and not any(k in title_l for k in LIQUID_KEYWORDS):
-                return False, "похоже на аксессуар «%s» без самого устройства" % w
+    # 3. TITLE_ONLY_STOP_WORDS — только в заголовке, и не блокируем комплекты
+    is_bundle = _title_is_bundle(title_l)
+    if not is_bundle:
+        for w in TITLE_ONLY_STOP_WORDS:
+            if w in title_l:
+                return False, "аксессуар в заголовке «%s»" % w
 
-    # 4. Нерелевантный мусор — по ключевику или всегда
+    # 4. Нерелевантный мусор
     for w in _NON_DEVICE_KEYWORDS:
         if w in title_l:
             return False, "нерелевантный товар «%s»" % w
@@ -1188,6 +1212,225 @@ def hard_prefilter(ad, keyword=None):
         return False, "нет ликвидных ключевых слов в названии"
 
     return True, ""
+
+
+# --------- ДИНАМИЧЕСКОЕ ОПРЕДЕЛЕНИЕ ДОСТУПНЫХ МОДЕЛЕЙ ----------
+_MODEL_RANK_PATTERNS = [
+    ("gemini-2.5-flash", 100),
+    ("gemini-2.0-flash", 90),
+    ("gemini-flash-latest", 85),
+    ("gemini-2.5-flash-lite", 80),
+    ("gemini-2.0-flash-lite", 75),
+    ("gemini-2.5-pro", 60),
+    ("gemini-2.0-pro", 55),
+    ("gemini-pro-latest", 50),
+    ("gemini-1.5-flash", 40),
+    ("gemini-1.5-pro", 35),
+]
+
+
+def _model_rank(name):
+    low = name.lower()
+    for pref, rank in _MODEL_RANK_PATTERNS:
+        if low == pref or low.startswith(pref + "-") or low.startswith(pref + "."):
+            return rank
+    if "flash" in low:
+        return 30
+    if "pro" in low:
+        return 20
+    return 10
+
+
+def _model_is_usable(model):
+    if model in GEMINI_MODEL_BLACKLIST:
+        return False
+    low = model.lower()
+    bad = ("tts", "transcribe", "live", "embedding", "imagen", "veo",
+           "image", "audio", "computer", "exp", "thinking")
+    for b in bad:
+        if b in low:
+            return False
+    return True
+
+
+def discover_gemini_models():
+    """Один раз за прогон: получаем список доступных моделей generateContent,
+    фильтруем и сортируем по рангу (flash первыми). При неудаче — fallback."""
+    global GEMINI_MODELS
+    if not GEMINI_API_KEY:
+        log("⚠ GEMINI_API_KEY пуст — использую fallback-список моделей")
+        GEMINI_MODELS = list(GEMINI_FALLBACK_MODELS)
+        return GEMINI_MODELS
+    try:
+        r = requests.get(GEMINI_LIST_URL, timeout=REQUEST_TIMEOUT,
+                         headers={"x-goog-api-key": GEMINI_API_KEY})
+    except Exception as e:
+        log("⚠ models.list: сетевая ошибка %s — fallback" % type(e).__name__)
+        GEMINI_MODELS = list(GEMINI_FALLBACK_MODELS)
+        return GEMINI_MODELS
+    if r.status_code != 200:
+        log("⚠ models.list HTTP %s: %s" % (r.status_code, r.text[:150]))
+        GEMINI_MODELS = list(GEMINI_FALLBACK_MODELS)
+        return GEMINI_MODELS
+    try:
+        data = r.json()
+    except Exception as e:
+        log("⚠ models.list вернул не-JSON: %s — fallback" % e)
+        GEMINI_MODELS = list(GEMINI_FALLBACK_MODELS)
+        return GEMINI_MODELS
+    available = []
+    for m in data.get("models", []):
+        name = m.get("name") or ""
+        if name.startswith("models/"):
+            name = name[len("models/"):]
+        if not name:
+            continue
+        methods = m.get("supportedGenerationMethods") or []
+        if "generateContent" not in methods:
+            continue
+        if not _model_is_usable(name):
+            continue
+        if not name.startswith("gemini"):
+            continue
+        available.append(name)
+    if not available:
+        log("⚠ models.list вернул 0 доступных generateContent-моделей — fallback")
+        GEMINI_MODELS = list(GEMINI_FALLBACK_MODELS)
+        return GEMINI_MODELS
+    available.sort(key=lambda n: -_model_rank(n))
+    GEMINI_MODELS = available
+    log("Доступные модели Gemini: %s" % ", ".join(GEMINI_MODELS[:10]))
+    return GEMINI_MODELS
+
+
+def _is_model_in_cooldown(model):
+    until = _MODEL_COOLDOWN.get(model, 0)
+    return until > time.time()
+
+
+def _set_model_cooldown(model, seconds):
+    _MODEL_COOLDOWN[model] = time.time() + seconds
+
+
+def _blacklist_model(model):
+    if model not in GEMINI_MODEL_BLACKLIST:
+        GEMINI_MODEL_BLACKLIST.add(model)
+        log("  ✗ модель %s в блэклисте (404)" % model)
+
+
+def _safe_json_load(text):
+    if not text:
+        raise ValueError("пустой ответ")
+    t = text.strip()
+    t = re.sub(r"^```(?:json|JSON)?\s*", "", t)
+    t = re.sub(r"\s*```$", "", t)
+    t = t.strip()
+    if not (t.startswith("{") or t.startswith("[")):
+        m = re.search(r"[\{\[]", t)
+        if m:
+            t = t[m.start():]
+    try:
+        return json.loads(t)
+    except Exception:
+        pass
+    try:
+        m = re.search(r"\{.*\}", t, re.S)
+        if m:
+            return json.loads(m.group(0))
+    except Exception:
+        pass
+    raise ValueError("не удалось разобрать JSON")
+
+
+def _post_gemini(model, prompt):
+    if _is_model_in_cooldown(model):
+        log("  модель %s в cooldown, пропускаю" % model)
+        return None, 429
+
+    url = GEMINI_URL.format(model=model)
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"responseMimeType": "application/json"},
+    }
+    check_time_budget("gemini")
+    try:
+        r = requests.post(url, json=payload, timeout=GEMINI_TIMEOUT,
+                          headers={"Content-Type": "application/json",
+                                   "x-goog-api-key": GEMINI_API_KEY})
+    except requests.exceptions.Timeout:
+        log("  модель %s: таймаут %dс" % (model, GEMINI_TIMEOUT))
+        _set_model_cooldown(model, GEMINI_COOLDOWN_SEC)
+        return None, None
+    except Exception as e:
+        log("  модель %s: ошибка %s" % (model, type(e).__name__))
+        _set_model_cooldown(model, GEMINI_COOLDOWN_SEC)
+        return None, None
+
+    if r.status_code == 200:
+        try:
+            text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+            data = _safe_json_load(text)
+            if isinstance(data, list) and data:
+                data = data[0]
+            if not isinstance(data, dict):
+                raise ValueError("ответ не JSON-объект")
+            return data, 200
+        except Exception as e:
+            log("  модель %s вернула кривой ответ: %s" % (model, e))
+            return None, 200
+
+    # 404 — модели нет, блэклистим; остальные — короткий cooldown
+    if r.status_code == 404:
+        log("  модель %s: HTTP 404 — %s" % (model, r.text[:150]))
+        _blacklist_model(model)
+        return None, 404
+    if r.status_code in (400, 403, 429, 500, 502, 503, 504):
+        log("  модель %s: HTTP %s — %s" % (model, r.status_code, r.text[:150]))
+        _set_model_cooldown(model, GEMINI_COOLDOWN_SEC)
+        return None, r.status_code
+    log("  модель %s: HTTP %s — %s" % (model, r.status_code, r.text[:150]))
+    _set_model_cooldown(model, GEMINI_COOLDOWN_SEC)
+    return None, r.status_code
+
+
+def _call_with_fallback(prompt, skip_model=None):
+    for model in GEMINI_MODELS:
+        if skip_model and model == skip_model:
+            continue
+        if not _model_is_usable(model):
+            continue
+        if _is_model_in_cooldown(model):
+            continue
+        data, status = _post_gemini(model, prompt)
+        if isinstance(data, dict):
+            return data, model
+        if status in (429, 503, 500, 502, 504, None):
+            pause_medium()
+    return None, None
+
+
+def _normalize_gemini(g):
+    if not isinstance(g, dict):
+        return g
+    try:
+        score = int(g.get("deal_score") or 0)
+    except (TypeError, ValueError):
+        score = 0
+    summary = (g.get("summary_ru") or "").strip()
+    is_scam = summary.startswith("⚠️ Возможен скам")
+    if is_scam and score >= 4:
+        score = 3
+    if score >= 8 and is_scam:
+        score = 3
+    if is_scam:
+        g["should_notify"] = False
+    g["deal_score"] = score
+    g["summary_ru"] = summary
+    if "should_notify" not in g:
+        g["should_notify"] = False
+    else:
+        g["should_notify"] = bool(g.get("should_notify"))
+    return g
 
 
 # ----------------------------- GEMINI -----------------------------
@@ -1210,8 +1453,8 @@ Aukro.cz и Sbazar.cz. Сейчас 2026 год, оценивай актуаль
 ОЦЕНКА РЫНКА (estimated_market_used_czk):
 - Сравнивай с РЕАЛЬНОЙ минимальной/средней ценой Б/У на Bazoš/Aukro/Sbazar в Чехии,
   а НЕ с ценой нового товара в магазине.
-- Если дана точная статистика Bazoš (n >= 3) — ориентируйся в первую очередь на её медиану
-  и нижнюю часть диапазона этой конкретной модели. НЕ подмешивай другие модели.
+- Если дана точная статистика Bazoš (n >= 3) — ориентируйся на её медиану и нижнюю часть
+  диапазона этой конкретной модели. НЕ подмешивай другие модели.
 - Если точной статистики нет — оценивай осторожно по общим знаниям рынка б/у.
 - Для аукциона цена — текущая ставка, финальная может вырасти.
 - Версии только с eSIM (США) и батарея < 85% оценивай на 15–20% дешевле.
@@ -1274,154 +1517,6 @@ def sale_info(ad):
     return "Bazoš (обычное объявление)"
 
 
-def _model_is_usable(model):
-    if model in GEMINI_MODEL_BLACKLIST:
-        return False
-    low = model.lower()
-    for bad in ("tts", "transcribe", "live", "embedding", "imagen", "veo", "image", "audio", "computer"):
-        if bad in low:
-            return False
-    return True
-
-
-def _is_model_in_cooldown(model):
-    until = _MODEL_COOLDOWN.get(model, 0)
-    return until > time.time()
-
-
-def _set_model_cooldown(model, seconds):
-    _MODEL_COOLDOWN[model] = time.time() + seconds
-
-
-def _blacklist_model(model):
-    if model not in GEMINI_MODEL_BLACKLIST:
-        GEMINI_MODEL_BLACKLIST.add(model)
-        log("  ✗ модель %s добавлена в блэклист" % model)
-
-
-def _safe_json_load(text):
-    """Страхует парсинг JSON от markdown-обёрток и кривых \\uXXXX/экранирований."""
-    if not text:
-        raise ValueError("пустой ответ")
-    t = text.strip()
-    # убрать ```json ... ``` и ``` ... ```
-    t = re.sub(r"^```(?:json|JSON)?\s*", "", t)
-    t = re.sub(r"\s*```$", "", t)
-    t = t.strip()
-    # вытащить первую JSON-скобку и до парной закрывающей
-    if not (t.startswith("{") or t.startswith("[")):
-        m = re.search(r"[\{\[]", t)
-        if m:
-            t = t[m.start():]
-    try:
-        return json.loads(t)
-    except Exception:
-        pass
-    # попытка починить кривые экранирования
-    try:
-        fixed = t.replace("\\u", "\\u").replace("\u0000", "")
-        return json.loads(fixed)
-    except Exception:
-        pass
-    # последняя попытка: вырезать максимально похожий на JSON блок
-    try:
-        m = re.search(r"\{.*\}", t, re.S)
-        if m:
-            return json.loads(m.group(0))
-    except Exception:
-        pass
-    raise ValueError("не удалось разобрать JSON")
-
-
-def _post_gemini(model, prompt):
-    if _is_model_in_cooldown(model):
-        log("  модель %s в cooldown, пропускаю" % model)
-        return None, 429
-
-    url = GEMINI_URL.format(model=model)
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"responseMimeType": "application/json"},
-    }
-    check_time_budget("gemini")
-    try:
-        r = requests.post(url, json=payload, timeout=GEMINI_TIMEOUT,
-                          headers={"Content-Type": "application/json", "x-goog-api-key": GEMINI_API_KEY})
-    except requests.exceptions.Timeout:
-        log("  модель %s: таймаут %dс" % (model, GEMINI_TIMEOUT))
-        _set_model_cooldown(model, GEMINI_COOLDOWN_SEC)
-        return None, None
-    except Exception as e:
-        log("  модель %s: ошибка %s" % (model, type(e).__name__))
-        _set_model_cooldown(model, GEMINI_COOLDOWN_SEC)
-        return None, None
-
-    if r.status_code == 200:
-        try:
-            text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-            data = _safe_json_load(text)
-            if isinstance(data, list) and data:
-                data = data[0]
-            if not isinstance(data, dict):
-                raise ValueError("ответ не JSON-объект")
-            return data, 200
-        except Exception as e:
-            log("  модель %s вернула кривой ответ: %s" % (model, e))
-            return None, 200
-
-    if r.status_code in (404, 403):
-        _blacklist_model(model)
-        return None, r.status_code
-    if r.status_code in (429, 503, 500, 502, 504):
-        log("  модель %s: HTTP %s, cooldown %dс" % (model, r.status_code, GEMINI_COOLDOWN_SEC))
-        _set_model_cooldown(model, GEMINI_COOLDOWN_SEC)
-        return None, r.status_code
-    log("  модель %s: HTTP %s" % (model, r.status_code))
-    _set_model_cooldown(model, GEMINI_COOLDOWN_SEC)
-    return None, r.status_code
-
-
-def _call_with_fallback(prompt, skip_model=None):
-    for model in GEMINI_MODELS:
-        if skip_model and model == skip_model:
-            continue
-        if not _model_is_usable(model):
-            continue
-        if _is_model_in_cooldown(model):
-            continue
-        data, status = _post_gemini(model, prompt)
-        if isinstance(data, dict):
-            return data, model
-        # при ошибках — пауза максимум 2-3 сек и идём дальше
-        if status in (429, 503, 500, 502, 504, None):
-            pause_medium()
-    return None, None
-
-
-def _normalize_gemini(g):
-    if not isinstance(g, dict):
-        return g
-    try:
-        score = int(g.get("deal_score") or 0)
-    except (TypeError, ValueError):
-        score = 0
-    summary = (g.get("summary_ru") or "").strip()
-    is_scam = summary.startswith("⚠️ Возможен скам")
-    if is_scam and score >= 4:
-        score = 3
-    if score >= 8 and is_scam:
-        score = 3
-    if is_scam:
-        g["should_notify"] = False
-    g["deal_score"] = score
-    g["summary_ru"] = summary
-    if "should_notify" not in g:
-        g["should_notify"] = False
-    else:
-        g["should_notify"] = bool(g.get("should_notify"))
-    return g
-
-
 def ask_gemini(ad, desc, bazos_stats_text=""):
     prompt = PROMPT.format(title=ad["title"], price=ad["price"], city=ad["city"] or "?",
                            desc=desc or "(пусто)", sale_info=sale_info(ad),
@@ -1438,8 +1533,6 @@ def ask_gemini(ad, desc, bazos_stats_text=""):
 
 # ------------------------------ ПРОВЕРКА СДЕЛКИ ------------------------------
 def check_deal_criteria(ad, g, bazos_stats=None):
-    """Жёсткие условия отправки в Telegram:
-    should_notify == True, deal_score >= 9, скидка >= 30%, выгода >= 1500 Kč."""
     try:
         market = int(g.get("estimated_market_used_czk") or 0)
         score = int(g.get("deal_score") or 0)
@@ -1493,7 +1586,7 @@ def tg_api(method, data):
         if r.status_code != 200:
             log("Telegram %s: HTTP %s %s" % (method, r.status_code, r.text[:200]))
             if r.status_code == 401:
-                log("⚠ 401 = неверный TELEGRAM_BOT_TOKEN (проверь токен у @BotFather)")
+                log("⚠ 401 = неверный TELEGRAM_BOT_TOKEN")
             return False
         return True
     except Exception as e:
@@ -1561,7 +1654,6 @@ def evaluate(conn, ad, sb=None, prices_data=None):
     if not desc:
         desc = ad.get("snippet", "")
 
-    # Жёсткий предфильтр по описанию из детальной страницы тоже
     ok, reason = hard_prefilter({"title": ad["title"], "snippet": desc, "price": ad["price"]})
     if not ok:
         log("  × жёсткий предфильтр на детали: %s" % reason)
@@ -1608,14 +1700,21 @@ def _is_phone_ad(ad):
 
 
 def handle_new_ads(conn, new_ads, first_run, counter, sb=None, prices_data=None, phone_state=None):
+    global CHECKED_THIS_RUN
     if phone_state is None:
         phone_state = {"count": 0}
     for ad in new_ads:
         try:
             check_time_budget("handle_ads")
         except TimeBudgetExceeded as e:
-            log("⏱ %s — прекращаю обработку текущей пачки" % e)
+            log("⏱ %s — прекращаю обработку пачки" % e)
             return
+
+        # не проверяем один и тот же лот дважды за прогон
+        if ad["id"] in CHECKED_THIS_RUN:
+            log("  ⊘ уже проверялся в этом прогоне: %s" % ad["title"][:50])
+            continue
+        CHECKED_THIS_RUN.add(ad["id"])
 
         ok, reason = hard_prefilter(ad)
         if not ok:
@@ -1749,7 +1848,7 @@ def run_cycle_aukro(conn, sb=None, prices_data=None, phone_state=None):
     def cf_fail():
         cf_errors["count"] += 1
         if cf_errors["count"] >= AUKRO_MAX_CONSECUTIVE_CF_ERRORS:
-            log("✗ Aukro: %d ошибок Cloudflare/HTTP подряд — прекращаю Aukro" % cf_errors["count"])
+            log("✗ Aukro: %d ошибок подряд — прекращаю Aukro" % cf_errors["count"])
             return True
         return False
 
@@ -1805,6 +1904,9 @@ def main():
         log("⚠ GEMINI_API_KEY пуст")
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         log("⚠ TELEGRAM_BOT_TOKEN/CHAT_ID не заданы")
+
+    # Один раз за прогон: получаем реально доступные модели Gemini
+    discover_gemini_models()
 
     prices_data = load_prices()
     log("Статистика цен: %d ключей" % len(prices_data))
