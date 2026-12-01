@@ -30,13 +30,11 @@ MIN_PRICE_CZK = 1500
 STOP_WORDS = ["koupím", "poptávka", "sháním", "na náhradní díly", "na díly", "nefunkční", "jen obal", "pouze obal", "jen krabice", "prázdná krabice", "kryt"]
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 
-# Базовая модель для первичной оценки. Будет использована, только если
-# реально доступна в списке `models.list` и поддерживает generateContent.
 GEMINI_MODEL_PREFERRED = "gemini-3.5-flash-lite"
-# Префикс, по которому отбираем динамические модели-кандидаты из models.list.
 GEMINI_MODEL_PREFIXES = ("gemini-",)
-# Явно нерабочие на этом аккаунте — не пытаемся их использовать.
-GEMINI_MODEL_BLACKLIST = set()  # заполняется по факту 404/403 в рантайме
+# Исключаем голосовые/служебные модели, на которых бессмысленно тратить запросы
+GEMINI_MODEL_EXCLUDE_SUBSTRINGS = ("tts", "transcribe", "live", "embedding", "imagen", "veo")
+GEMINI_MODEL_BLACKLIST = set()
 
 ESCALATE_SCORE = 8
 
@@ -46,10 +44,10 @@ TELEGRAM_MIN_PROFIT_CZK = 1200
 TELEGRAM_MIN_DISCOUNT_RATIO = 0.15
 
 # Кэши и состояние переключения моделей
-_MODEL_LIST_CACHE = None          # список имён доступных моделей (без "models/")
-_MODEL_ORDER = None               # порядок моделей для вызовов (preferred + динамические)
-_ESCALATION_MODEL = None          # выбранная старшая модель для перепроверки
-_MODEL_COOLDOWN = {}              # model -> timestamp, до которого её не вызываем (503/429/timeout)
+_MODEL_LIST_CACHE = None
+_MODEL_ORDER = None
+_ESCALATION_MODEL = None
+_MODEL_COOLDOWN = {}
 
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
@@ -57,13 +55,16 @@ CHECK_INTERVAL_SEC = 120
 RUN_ONCE = False
 
 # --- Aukro.cz ---
-AUKRO_ENABLED = False
+# Включаем мониторинг Aukro. При первом запуске в GitHub Actions он может
+# ругаться на Cloudflare — это нормально, в логе будет диагностика.
+AUKRO_ENABLED = True
 AUKRO_CATEGORY_URLS = [
-    "https://aukro.cz/elektronika",
-    "https://aukro.cz/mobily-a-gps",
+    "https://aukro.cz/mobilni-telefony",
     "https://aukro.cz/pocitace-a-hry",
     "https://aukro.cz/foto",
+    "https://aukro.cz/elektronika",
 ]
+# Два потока: свежие «Kup teď» и аукционы с ближайшим завершением (до 2 часов)
 AUKRO_STREAMS = [
     ("kupte", "?sort=startingTime:desc&buyNow=true"),
     ("auction", "?sort=endingTime:asc&auction=true"),
@@ -1050,8 +1051,29 @@ PROMPT = """Ты — опытный чешский реселлер электр
 ФАКТИЧЕСКАЯ СТАТИСТИКА ЦЕН BAZOŠ (только по ТОЧНО такой же модели):
 {bazos_stats}
 
+!!! ГЛАВНОЕ ПРАВИЛО ПО ЦЕНЕ !!!
+НИЗКАЯ ЦЕНА — ЭТО НЕ СКАМ, А ВЫГОДНАЯ СДЕЛКА (срочная продажа).
+Если товар стоит в 1.5–2 раза дешевле обычного рынка этой модели и в тексте объявления НЕТ явных
+признаков мошенничества — это отличная находка: ставь deal_score 8, 9 или 10 и НЕ пиши «скам».
+Люди часто продают срочно (переезд, нужны деньги, наигрались, купили новый) — низкая цена сама по себе
+не повод блокировать лот.
+
+СКАМ — только при РЕАЛЬНЫХ признаках мошенничества в тексте:
+1) Продавец просит писать ТОЛЬКО на e-mail или в WhatsApp/Viber и просит НЕ звонить
+   («nevolat, pište na email…», «pouze WhatsApp», «tel. nefunguje, kontaktujte mailem»).
+2) Требует предоплату наперёд (перевод на счёт, оплата доставки до получения товара).
+3) Отказывается от личной встречи и настаивает только на пересылке
+   («pouze zásilkovna / pouze poštou, osobní předání není možné», «jsem v zahraničí, pošlu kurýrem»).
+4) Явно несуществующая модель или несоответствие описания и фото.
+5) Шаблонный перекупский текст без деталей о состоянии конкретного товара.
+При ЛЮБОМ таком признаке — deal_score <= 3 и начинай summary_ru с «⚠️ Возможен скам».
+
+Опечатки в характеристиках (например, «512 kB» вместо «512 GB») — это НЕ признак скама,
+просто отметь это в summary_ru и продолжай оценку по реальной модели (если по контексту
+(«iPhone», «Samsung», фото) ясно, что это 512 GB — так и считай).
+
 ОЦЕНКА РЫНКА (estimated_market_used_czk):
-- Если точная статистика Bazoš дана (n >= 3): ориентируйся В ПЕРВУЮ ОЧЕРЕДЬ на медиану и реальный
+- Если дана точная статистика Bazoš (n >= 3): ориентируйся В ПЕРВУЮ ОЧЕРЕДЬ на медиану и реальный
   диапазон б/у цен именно этой модели. НЕ подмешивай цены соседних моделей (iPhone 13 ≠ iPhone 13 Pro ≠ iPhone 14).
 - Если точной статистики нет (n < 3) — оценивай рынок б/у осторожно и укажи это в summary_ru.
 - Бери НИЖНЮЮ границу цены быстрой продажи, не средние хотелки.
@@ -1062,29 +1084,20 @@ PROMPT = """Ты — опытный чешский реселлер электр
 - скидка меньше 20% — 1..4;
 - скидка 20–35% — 5..7 (просто хорошая цена, не спамим);
 - скидка 36–44% — 8;
-- 9 или 10 — только при скидке 45–50%+ И потенциальной прибыли от 2500 Kč.
-- Если цена просто на 15–30% ниже медианы ИМЕННО ЭТОЙ модели — это хорошая сделка, а не скам.
+- 9 или 10 — при скидке 45–50%+, особенно если срочно и без признаков скама.
+- Скидка 50%+ БЕЗ признаков скама = deal_score 10 (это самый вкусный лот).
 
-СКАМ (жёсткое правило, без противоречий):
-- Реальные признаки скама: продавец просит писать только в WhatsApp/Telegram, требует предоплату,
-  присылает ссылки на «оплату», цена нереально низкая (в 2–3 раза ниже рынка для этой модели),
-  модель не существует или не совпадает с описанием, шаблонный текст перекупа.
-  При ЛЮБОМ таком признаке ставь deal_score <= 3 и начинай summary_ru с «⚠️ Возможен скам».
-- НИКОГДА не ставь deal_score >= 8, если summary_ru начинается с «⚠️ Возможен скам».
-
-СКРЫТЫЕ РИСКИ (снижай deal_score при наличии):
-- «100% baterie» / «nová baterie» на старых iPhone без подтверждения (неоригинал);
-- замена экрана/корпуса на неоригинал (упоминания «aftermarket», «replika», «neoriginál»);
-- «bez záruky» при цене близкой к рынку (риск);
-- перекупские шаблоны («dovezeno z DE», «na prodej» без деталей о состоянии).
+СКРЫТЫЕ РИСКИ (снижай deal_score, но НЕ блокируй):
+- «100% baterie» / «nová baterie» на старых iPhone без подтверждения — максимум -2 к score;
+- замена экрана/корпуса на неоригинал («aftermarket», «replika», «neoriginál») — -2 к score;
+- «bez záruky» при цене близкой к рынку — -1 к score.
 
 ЛИКВИДНОСТЬ (is_liquid) — жёсткий фильтр:
 - true ТОЛЬКО для: консолей (PS5, PS4 Pro, Xbox Series X|S, Nintendo Switch OLED, Steam Deck),
   дронов DJI (Avata, Mini, Air, Mavic, FPV), техники Apple (iPhone, MacBook M-серии, iPad Pro/Air,
   Apple Watch, AirPods Pro/Max), популярных фото/видео камер и объективов (Sony, Canon, GoPro, Insta360),
   мощных игровых ноутбуков и видеокарт (RTX/GTX/Radeon актуального поколения).
-- false для всего нишевого/устаревшего: очистители воздуха, MacBook на Intel, офисные мониторы,
-  проекторы, бытовая техника, обычные Android-смартфоны.
+- false для всего нишевого/устаревшего.
 
 КРУПНАЯ ТЕХНИКА: стиральные/сушильные машины, холодильники, посудомойки, плиты, ТВ от 43" —
 "is_target_item": false и "is_liquid": false.
@@ -1110,9 +1123,19 @@ def sale_info(ad):
 
 
 # --------- ДИНАМИЧЕСКОЕ ОПРЕДЕЛЕНИЕ ДОСТУПНЫХ МОДЕЛЕЙ ----------
+def _model_is_allowed(name):
+    if name in GEMINI_MODEL_BLACKLIST:
+        return False
+    if not any(name.startswith(p) for p in GEMINI_MODEL_PREFIXES):
+        return False
+    low = name.lower()
+    for bad in GEMINI_MODEL_EXCLUDE_SUBSTRINGS:
+        if bad in low:
+            return False
+    return True
+
+
 def _fetch_available_models():
-    """GET /v1beta/models -> список имён моделей, поддерживающих generateContent.
-    Возвращает [] если список получить не удалось."""
     try:
         r = requests.get(GEMINI_LIST_URL, params={"key": GEMINI_API_KEY}, timeout=20)
     except Exception as e:
@@ -1136,34 +1159,29 @@ def _fetch_available_models():
         methods = m.get("supportedGenerationMethods") or m.get("supportedActions") or []
         if methods and "generateContent" not in methods:
             continue
+        if not _model_is_allowed(name):
+            continue
         names.append(name)
     return names
 
 
 def _rank_models(names):
-    """Упорядочиваем модели: сначала preferred (если есть), потом остальные gemini-*.
-    Отсекаем модели, не начинающиеся с разрешённых префиксов, и блэклист."""
-    allowed = [n for n in names
-               if any(n.startswith(p) for p in GEMINI_MODEL_PREFIXES)
-               and n not in GEMINI_MODEL_BLACKLIST]
     order = []
-    if GEMINI_MODEL_PREFERRED in allowed:
+    if GEMINI_MODEL_PREFERRED in names:
         order.append(GEMINI_MODEL_PREFERRED)
-    # остальные модели: сначала «более новые» по номеру версии в названии (эвристика),
-    # чтобы в приоритете были gemini-3.* и т.п.
+
     def version_key(n):
         m = re.search(r"(\d+)\.(\d+)", n)
         if not m:
             return (0, 0)
         return (int(m.group(1)), int(m.group(2)))
-    rest = sorted([n for n in allowed if n not in order], key=version_key, reverse=True)
+
+    rest = sorted([n for n in names if n not in order], key=version_key, reverse=True)
     order.extend(rest)
     return order
 
 
 def _init_model_order():
-    """Один раз за прогон формирует порядок моделей.
-    Динамически из models.list; если список не получен — пробуем preferred как единственный шанс."""
     global _MODEL_LIST_CACHE, _MODEL_ORDER
     if _MODEL_ORDER is not None:
         return _MODEL_ORDER
@@ -1177,7 +1195,6 @@ def _init_model_order():
                 (" ..." if len(_MODEL_ORDER) > 8 else ""))
             return _MODEL_ORDER
         log("  ⚠ в models.list нет подходящих gemini-* моделей с generateContent")
-    # fallback: только preferred (может не работать, но других данных нет)
     _MODEL_ORDER = [GEMINI_MODEL_PREFERRED]
     log("  ⚠ использую только %s (список моделей недоступен)" % GEMINI_MODEL_PREFERRED)
     return _MODEL_ORDER
@@ -1202,8 +1219,6 @@ def _blacklist_model(model):
 
 
 def _pick_escalation_model():
-    """Старшая модель для перепроверки (deal_score >= 8).
-    Берём первую доступную модель из общего списка, отличную от preferred."""
     global _ESCALATION_MODEL
     if _ESCALATION_MODEL is not None:
         return _ESCALATION_MODEL
@@ -1213,15 +1228,12 @@ def _pick_escalation_model():
             _ESCALATION_MODEL = m
             log("  старшая модель для перепроверки: %s" % m)
             return m
-    # если preferred — единственная доступная, используем её же
     _ESCALATION_MODEL = GEMINI_MODEL_PREFERRED
     log("  старшая модель для перепроверки: %s (других нет)" % _ESCALATION_MODEL)
     return _ESCALATION_MODEL
 
 
 def _post_gemini(model, prompt):
-    """Один вызов generateContent. Возвращает (data_or_None, http_status_or_None).
-    На 404/403 модель добавляется в блэклист. На 503/429/timeout — cooldown 60 с."""
     if _is_model_in_cooldown(model):
         log("  модель %s в cooldown, пропускаю" % model)
         return None, 429
@@ -1257,7 +1269,6 @@ def _post_gemini(model, prompt):
             log("  модель %s вернула неверный ответ (%s)" % (model, e))
             return None, 200
 
-    # Не-200
     if r.status_code in (404, 403):
         _blacklist_model(model)
         return None, r.status_code
@@ -1271,8 +1282,6 @@ def _post_gemini(model, prompt):
 
 
 def _call_with_fallback(prompt, skip_model=None):
-    """Пробует модели по порядку (с учётом cooldown/блэклиста).
-    Возвращает (data_or_None, model_used_or_None)."""
     order = _init_model_order()
     for model in order:
         if skip_model and model == skip_model:
@@ -1282,7 +1291,6 @@ def _call_with_fallback(prompt, skip_model=None):
         data, status = _post_gemini(model, prompt)
         if isinstance(data, dict):
             return data, model
-        # 503/429/timeout — короткая пауза и сразу к следующей модели
         if status in (429, 503, 500, 502, 504, None):
             time.sleep(random.uniform(1.0, 2.0))
     return None, None
@@ -1307,14 +1315,10 @@ def _normalize_gemini(g):
 
 
 def ask_gemini(ad, desc, bazos_stats_text=""):
-    """Двухэтапно: быстрая модель → при deal_score >= ESCALATE_SCORE перепроверка старшей.
-    Все модели берутся из динамического списка models.list; при 404/503/429/timeout —
-    cooldown модели, короткая пауза и переход к следующей доступной."""
     prompt = PROMPT.format(title=ad["title"], price=ad["price"], city=ad["city"] or "?",
                            desc=desc or "(пусто)", sale_info=sale_info(ad),
                            bazos_stats=bazos_stats_text or "нет")
 
-    # Этап 1 — первая доступная модель (по порядку: preferred -> остальные)
     g, used = _call_with_fallback(prompt)
     if not isinstance(g, dict):
         log("  ✗ ни одна модель не ответила (после перебора всех доступных)")
@@ -1322,14 +1326,12 @@ def ask_gemini(ad, desc, bazos_stats_text=""):
     g = _normalize_gemini(g)
     log("  ответила модель: %s (deal_score=%s)" % (used, g.get("deal_score")))
 
-    # Этап 2 — перепроверка старшей моделью при высоком deal_score
     try:
         score = int(g.get("deal_score") or 0)
     except (TypeError, ValueError):
         score = 0
     if score >= ESCALATE_SCORE:
         smart = _pick_escalation_model()
-        # если старшая модель совпадает с той, что уже ответила — повторно её не дёргаем
         if smart == used:
             log("  ⤴ deal_score=%d, но перепроверка той же моделью не нужна" % score)
             return g
@@ -1340,7 +1342,6 @@ def ask_gemini(ad, desc, bazos_stats_text=""):
             g2 = _normalize_gemini(g2)
             log("  подтверждение %s: deal_score=%s" % (smart, g2.get("deal_score")))
             return g2
-        # старшая упала — пробуем следующую доступную (кроме уже использованной)
         log("  старшая модель не ответила (HTTP %s), ищу следующую" % status)
         g3, alt = _call_with_fallback(prompt, skip_model=used)
         if isinstance(g3, dict):
@@ -1353,8 +1354,6 @@ def ask_gemini(ad, desc, bazos_stats_text=""):
 
 # ------------------------------ ПРОВЕРКА СДЕЛКИ ------------------------------
 def check_deal_criteria(ad, g, bazos_stats=None):
-    """Возвращает (ok, reason). ok=True — отправлять в Telegram.
-    Всегда возвращает понятную причину отсева."""
     try:
         market = int(g.get("estimated_market_used_czk") or 0)
         score = int(g.get("deal_score") or 0)
@@ -1632,7 +1631,6 @@ def main():
     prices_data = load_prices()
     log("Статистика цен загружена: %d ключей" % len(prices_data))
 
-    # Один раз за прогон: получить список доступных моделей и построить порядок
     _init_model_order()
 
     conn = db_connect()
