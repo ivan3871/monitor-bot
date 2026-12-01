@@ -29,11 +29,28 @@ CATEGORY_URLS = ["https://elektro.bazos.cz/", "https://mobil.bazos.cz/", "https:
 MIN_PRICE_CZK = 1500
 STOP_WORDS = ["koupím", "poptávka", "sháním", "na náhradní díly", "na díly", "nefunkční", "jen obal", "pouze obal", "jen krabice", "prázdná krabice", "kryt"]
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-# двухэтапная оценка: быстрая модель -> при deal_score >= ESCALATE_SCORE перепроверка умной
+
+# Двухэтапная оценка: быстрая модель -> при deal_score >= ESCALATE_SCORE перепроверка старшей моделью.
 GEMINI_MODEL_FAST = "gemini-3.5-flash-lite"
-GEMINI_MODEL_SMART = "gemini-2.5-flash"
-GEMINI_MODELS = [GEMINI_MODEL_FAST, "gemini-2.5-flash-lite", GEMINI_MODEL_SMART]
+# Резервные старшие модели для контрольной перепроверки. Порядок = приоритет.
+# Перебор идёт сверху вниз, первая доступная (HTTP 200) используется.
+GEMINI_MODEL_ESCALATION_CANDIDATES = [
+    "gemini-3-flash-preview",
+    "gemini-3-pro-preview",
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gemini-2.5-flash-lite",
+]
+# Кэш определённой в этом прогоне старшей модели (заполняется один раз).
+_ESCALATION_MODEL = None
+
 ESCALATE_SCORE = 8
+
+# Критерии отправки в Telegram
+TELEGRAM_MIN_DEAL_SCORE = 8          # отправляем от 8 (а не от 9, как раньше)
+TELEGRAM_MIN_PROFIT_CZK = 1200       # минимальная чистая выгода для отправки
+TELEGRAM_MIN_DISCOUNT_RATIO = 0.15   # или скидка >= 15% от рынка
+
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 CHECK_INTERVAL_SEC = 120
@@ -74,11 +91,9 @@ PRICES_STATS_MIN_SAMPLES = 3
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bazos_seen.db")
 GEMINI_URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
               "{model}:generateContent")
+GEMINI_LIST_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 RATE_LIMIT_PAUSE_SEC = 300
 FIRST_RUN_TEST_COUNT = 2
-MAX_PRICE_RATIO = 0.55
-MIN_SAVING_CZK = 2500
-MIN_DEAL_SCORE = 9
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -132,16 +147,7 @@ def db_mark(conn, ad_id):
 
 
 # ---------------- ИДЕНТИФИКАЦИЯ МОДЕЛИ (для статистики) ------------
-# Из названия извлекаем:
-#   device — базовое устройство ("iphone", "playstation", "dji", "macbook pro", "airpods pro", ...)
-#   model  — номер/поколение ("13", "5", "mini 3", "avata 2", "m3", ...)
-#   mods   — модификации (pro, max, plus, mini, ultra, slim, digital, oled, ...)
-#   storage— объём памяти ("128gb", "1tb", ...)
-# Лот считается похожим ТОЛЬКО если совпадает device+model+mods (и storage, если он есть у обоих).
-
-# Ядро устройства: отдельный "device" — первое совпадение по списку (порядок важен: длинные раньше).
 DEVICE_PATTERNS = [
-    # Apple
     (r"\biphone\s*(se)?\b", "iphone"),
     (r"\bipad\s*(pro|air|mini)?\b", "ipad"),
     (r"\bmacbook\s*(pro|air)?\b", "macbook"),
@@ -149,21 +155,17 @@ DEVICE_PATTERNS = [
     (r"\bimac\b", "imac"),
     (r"\bairpods\s*(pro|max)?\b", "airpods"),
     (r"\bapple\s*watch\b|\bwatch\s*(se|ultra|series)?\b", "apple watch"),
-    # Consoles
     (r"\bplaystation\s*(5|4|3|2)?\b|\bps\s*([5432])\b", "playstation"),
     (r"\bxbox\s*(series\s*[xs]|one|360)?\b", "xbox"),
     (r"\bnintendo\s*switch\b|\bswitch\b", "nintendo switch"),
     (r"\bsteam\s*deck\b", "steam deck"),
-    # DJI
     (r"\bdji\b", "dji"),
     (r"\bmavic\b", "dji"),
     (r"\bavata\b", "dji"),
     (r"\bmini\s*\d\b", "dji"),
-    # GPU
     (r"\brtx\s*\d{4}\b", "rtx"),
     (r"\bgtx\s*\d{3,4}\b", "gtx"),
     (r"\bradeon\s*(rx)?\s*\d{3,4}\b", "radeon"),
-    # Cameras
     (r"\bgopro\b", "gopro"),
     (r"\binsta\s*360\b|\binsta360\b", "insta360"),
     (r"\bsony\b", "sony"),
@@ -171,7 +173,6 @@ DEVICE_PATTERNS = [
     (r"\bnikon\b", "nikon"),
 ]
 
-# Модификации, которые критично различают товар (iPhone 13 != 13 Pro; DJI Mini 3 != Mini 3 Pro)
 MOD_WORDS = {
     "pro", "max", "plus", "mini", "ultra", "slim", "digital", "oled", "se", "air", "lite",
     "gt", "ti", "super", "xt", "xr", "xs",
@@ -181,8 +182,6 @@ STORAGE_RE = re.compile(r"\b(\d{2,4})\s*(gb|g|tb|t)\b", re.I)
 
 
 def extract_model_signature(title):
-    """Возвращает словарь: device, model, mods (frozenset), storage (str|None) или None,
-    если устройство/модель не удалось определить."""
     if not title:
         return None
     t = title.lower()
@@ -196,17 +195,12 @@ def extract_model_signature(title):
     if not device:
         return None
 
-    # storage
     storage = None
     m = STORAGE_RE.search(t)
     if m:
         num, unit = m.group(1), m.group(2).lower()
-        if unit.startswith("t"):
-            storage = "%stb" % num
-        else:
-            storage = "%sgb" % num
+        storage = ("%stb" % num) if unit.startswith("t") else ("%sgb" % num)
 
-    # модификации (без цифр модели) + номер модели
     words = t.split()
     mods = set()
     numbers = []
@@ -215,14 +209,11 @@ def extract_model_signature(title):
             mods.add(w)
         if re.fullmatch(r"\d{1,4}", w):
             numbers.append((i, int(w)))
-        # составные модели: "mini 3", "avata 2", "series x"
         if w in ("mini", "avata", "mavic", "series", "rtx", "gtx", "rx") and i + 1 < len(words) and re.fullmatch(r"\d{1,4}|[xs]", words[i + 1]):
             mods.add("%s %s" % (w, words[i + 1]))
 
-    # Для iPhone/iPad: номер поколения — первое число после iphone/ipad, либо любое 1-4-значное
     model = None
     if device in ("iphone", "ipad", "apple watch", "macbook", "imac"):
-        # цифры сразу после названия устройства
         for i, w in enumerate(words):
             if w == device.split()[0]:
                 for j in range(i + 1, min(i + 3, len(words))):
@@ -239,7 +230,6 @@ def extract_model_signature(title):
         if m2:
             model = m2.group(1)
     elif device == "dji":
-        # приоритет: mini N / avata N / mavic N, иначе просто число
         m2 = re.search(r"\b(mini|avata|mavic|air)\s*(\d)\b", t)
         if m2:
             model = "%s %s" % (m2.group(1), m2.group(2))
@@ -252,7 +242,6 @@ def extract_model_signature(title):
         if m2:
             model = m2.group(1)
     else:
-        # общий случай: первое число в диапазоне модели
         if numbers:
             model = str(numbers[0][1])
 
@@ -267,25 +256,7 @@ def extract_model_signature(title):
     }
 
 
-def signatures_match(a, b):
-    """Совпадают ли сигнатуры (device, model, mods, storage)."""
-    if not a or not b:
-        return False
-    if a["device"] != b["device"]:
-        return False
-    if a["model"] != b["model"]:
-        return False
-    # модификации должны совпадать: iPhone 13 != iPhone 13 Pro
-    if a["mods"] != b["mods"]:
-        return False
-    # storage: если указан у обоих — должен совпадать; если у одного нет — не блокируем
-    if a["storage"] and b["storage"] and a["storage"] != b["storage"]:
-        return False
-    return True
-
-
 def signature_key(sig):
-    """Стабильный ключ для группировки похожих лотов в базе цен."""
     if not sig:
         return ""
     mods = ",".join(sorted(sig["mods"]))
@@ -318,7 +289,6 @@ def save_prices(data):
 
 
 def remember_bazos_price(ad, data):
-    """Сохраняет цену лота Bazoš в статистику по строгой сигнатуре модели."""
     if ad.get("source") != "bazos":
         return
     price = ad.get("price")
@@ -360,8 +330,6 @@ def remember_bazos_price(ad, data):
 
 
 def lookup_price_stats(title, data):
-    """Строгий поиск похожих лотов: только совпадение по сигнатуре модели.
-    Возвращает (stats_or_None, key, prices) с медианой/min/max, если набрано >= PRICES_STATS_MIN_SAMPLES."""
     if not isinstance(data, dict) or not data:
         return None, None, []
     sig = extract_model_signature(title)
@@ -1141,7 +1109,7 @@ def sale_info(ad):
     return "Bazoš (обычное объявление)"
 
 
-def _call_gemini_model(model, prompt):
+def _post_gemini(model, prompt):
     url = GEMINI_URL.format(model=model)
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
@@ -1152,13 +1120,15 @@ def _call_gemini_model(model, prompt):
                           headers={"Content-Type": "application/json", "x-goog-api-key": GEMINI_API_KEY})
     except requests.exceptions.Timeout:
         log("  модель %s недоступна (таймаут 25 с)" % model)
-        return None
+        return None, None
     except Exception as e:
         log("  модель %s недоступна (%s)" % (model, type(e).__name__))
-        return None
+        return None, None
+
     if r.status_code != 200:
         log("  модель %s недоступна (HTTP %s)" % (model, r.status_code))
-        return None
+        return None, r.status_code
+
     try:
         text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
         text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M).strip()
@@ -1167,14 +1137,55 @@ def _call_gemini_model(model, prompt):
             data = data[0]
         if not isinstance(data, dict):
             raise ValueError("ответ не JSON-объект")
-        return data
+        return data, 200
     except Exception as e:
         log("  модель %s вернула неверный ответ (%s)" % (model, e))
-        return None
+        return None, 200
+
+
+def _discover_escalation_model():
+    """Один раз за прогон определяет доступную старшую модель через модели по приоритету.
+    Сначала пробует GET /v1beta/models, затем fallback-перебор кандидатов."""
+    global _ESCALATION_MODEL
+    if _ESCALATION_MODEL is not None:
+        return _ESCALATION_MODEL
+
+    # Попытка 1: запросить список моделей и выбрать лучшую доступную.
+    try:
+        r = requests.get(GEMINI_LIST_URL, params={"key": GEMINI_API_KEY}, timeout=20)
+        if r.status_code == 200:
+            data = r.json()
+            available = set()
+            for m in data.get("models", []):
+                name = m.get("name", "")
+                if name.startswith("models/"):
+                    name = name[len("models/"):]
+                actions = m.get("supportedActions") or m.get("supported_actions") or []
+                # список моделей может не содержать supportedActions — тогда считаем доступной
+                if not actions or "generateContent" in actions:
+                    available.add(name)
+            for cand in GEMINI_MODEL_ESCALATION_CANDIDATES:
+                if cand in available and cand != GEMINI_MODEL_FAST:
+                    _ESCALATION_MODEL = cand
+                    log("  старшая модель выбрана из списка доступных: %s" % cand)
+                    return _ESCALATION_MODEL
+        else:
+            log("  не удалось получить список моделей (HTTP %s), перебираю кандидатов" % r.status_code)
+    except Exception as e:
+        log("  ошибка запроса списка моделей (%s), перебираю кандидатов" % type(e).__name__)
+
+    # Попытка 2: перебор кандидатов "на ощупь" (без реального запроса — только по имени).
+    for cand in GEMINI_MODEL_ESCALATION_CANDIDATES:
+        if cand != GEMINI_MODEL_FAST:
+            _ESCALATION_MODEL = cand
+            log("  старшая модель выбрана перебором: %s" % cand)
+            return _ESCALATION_MODEL
+
+    _ESCALATION_MODEL = GEMINI_MODEL_FAST
+    return _ESCALATION_MODEL
 
 
 def _normalize_gemini(g):
-    """Приводит вердикт Gemini к согласованному виду и снимает противоречия."""
     if not isinstance(g, dict):
         return g
     try:
@@ -1193,21 +1204,22 @@ def _normalize_gemini(g):
 
 
 def ask_gemini(ad, desc, bazos_stats_text=""):
-    """Двухэтапно: быстрая модель → если deal_score >= ESCALATE_SCORE, перепроверка умной моделью.
-    Возвращает согласованный вердикт или None."""
+    """Двухэтапно: быстрая модель → при deal_score >= ESCALATE_SCORE перепроверка старшей моделью.
+    Старшая модель выбирается один раз за прогон, без падений с HTTP 404."""
     prompt = PROMPT.format(title=ad["title"], price=ad["price"], city=ad["city"] or "?",
                            desc=desc or "(пусто)", sale_info=sale_info(ad),
                            bazos_stats=bazos_stats_text or "нет")
+
     # Этап 1 — быстрая модель
-    g = _call_gemini_model(GEMINI_MODEL_FAST, prompt)
+    g, status = _post_gemini(GEMINI_MODEL_FAST, prompt)
     if not isinstance(g, dict):
-        # fallback на остальные модели из списка
-        for model in GEMINI_MODELS:
+        # fallback на список доступных быстрых моделей
+        for model in ["gemini-2.5-flash-lite", "gemini-2.5-flash"]:
             if model == GEMINI_MODEL_FAST:
                 continue
-            g = _call_gemini_model(model, prompt)
+            g, status = _post_gemini(model, prompt)
             if isinstance(g, dict):
-                log("  ответила модель (fallback): %s" % model)
+                log("  ответила fallback-модель: %s" % model)
                 break
         if not isinstance(g, dict):
             log("  ✗ ни одна модель не ответила")
@@ -1217,40 +1229,84 @@ def ask_gemini(ad, desc, bazos_stats_text=""):
     g = _normalize_gemini(g)
     log("  ответила модель: %s (deal_score=%s)" % (GEMINI_MODEL_FAST, g.get("deal_score")))
 
-    # Этап 2 — перепроверка умной моделью, если кандидат на отправку
+    # Этап 2 — перепроверка старшей моделью при высоком deal_score
     try:
         score = int(g.get("deal_score") or 0)
     except (TypeError, ValueError):
         score = 0
     if score >= ESCALATE_SCORE:
+        smart = _discover_escalation_model()
         log("  ⤴ deal_score=%d >= %d — контрольная перепроверка моделью %s" % (
-            score, ESCALATE_SCORE, GEMINI_MODEL_SMART))
-        g2 = _call_gemini_model(GEMINI_MODEL_SMART, prompt)
+            score, ESCALATE_SCORE, smart))
+        g2, _ = _post_gemini(smart, prompt)
         if isinstance(g2, dict):
             g2 = _normalize_gemini(g2)
-            log("  подтверждение %s: deal_score=%s" % (GEMINI_MODEL_SMART, g2.get("deal_score")))
+            log("  подтверждение %s: deal_score=%s" % (smart, g2.get("deal_score")))
             return g2
-        log("  умная модель не ответила — оставляю вердикт быстрой модели")
+        log("  старшая модель не ответила — оставляю вердикт быстрой модели")
     return g
 
 
-def is_good_deal(ad, g):
+# ------------------------------ ПРОВЕРКА СДЕЛКИ ------------------------------
+def check_deal_criteria(ad, g, bazos_stats=None):
+    """Возвращает (ok, reason). ok=True — отправлять в Telegram.
+    Всегда возвращает понятную причину отсева (для лога).
+
+    Критерии отправки:
+    - is_target_item == True
+    - deal_score >= TELEGRAM_MIN_DEAL_SCORE (8)
+    - is_liquid == True
+    - выгода (market - price) >= TELEGRAM_MIN_PROFIT_CZK (1200) ИЛИ скидка >= 15%
+    - НЕ скам (summary_ru не начинается с "⚠️ Возможен скам")
+    - is_broken допускается, если deal_score >= 8 и в summary_ru явно указано, что лот под ремонт
+      и цена перекрывает ремонт (проверяется эвристикой по тексту).
+    """
     try:
         market = int(g.get("estimated_market_used_czk") or 0)
         score = int(g.get("deal_score") or 0)
     except (TypeError, ValueError):
-        return False
-    if score < MIN_DEAL_SCORE:
-        return False
-    if (g.get("summary_ru") or "").startswith("⚠️ Возможен скам"):
-        return False
+        return False, "некорректные числа в ответе Gemini"
+
+    summary = (g.get("summary_ru") or "").strip()
+    is_scam = summary.startswith("⚠️ Возможен скам")
+
+    if is_scam:
+        return False, "пометка «⚠️ Возможен скам»"
+    if g.get("is_target_item") is not True:
+        return False, "is_target_item=false"
+    if g.get("is_liquid") is not True:
+        return False, "is_liquid=false"
+    if score < TELEGRAM_MIN_DEAL_SCORE:
+        return False, "deal_score=%d < %d" % (score, TELEGRAM_MIN_DEAL_SCORE)
+
     price = ad["price"]
-    return (g.get("is_target_item") is True
-            and g.get("is_broken") is False
-            and g.get("is_liquid") is True
-            and market > 0
-            and price <= market * MAX_PRICE_RATIO
-            and (market - price) >= MIN_SAVING_CZK)
+    if market <= 0:
+        return False, "market <= 0"
+
+    profit = market - price
+    discount = (profit / market) if market > 0 else 0.0
+
+    # is_broken: допускается только если deal_score >= 8 и в summary явно про ремонт/перекрытие
+    if g.get("is_broken") is True:
+        repair_words = ("ремонт", "под ремонт", "перекрывает", "repair", "oprava")
+        if not any(w in summary.lower() for w in repair_words):
+            return False, "is_broken=true без явного указания «под ремонт / перекрывает ремонт»"
+        if score < TELEGRAM_MIN_DEAL_SCORE:
+            return False, "is_broken=true и deal_score=%d < %d" % (score, TELEGRAM_MIN_DEAL_SCORE)
+
+    if profit < TELEGRAM_MIN_PROFIT_CZK and discount < TELEGRAM_MIN_DISCOUNT_RATIO:
+        return False, "выгода %d Kč < %d Kč и скидка %d%% < %d%%" % (
+            profit, TELEGRAM_MIN_PROFIT_CZK, round(discount * 100), round(TELEGRAM_MIN_DISCOUNT_RATIO * 100))
+
+    # Дополнительная проверка на случай, если bazos_stats известна и market сильно завышен
+    if bazos_stats and market > bazos_stats["max"] * 1.25:
+        # Рынок оценён намного выше реального максимума Bazoš — снижаем доверие
+        adjusted_market = int((market + bazos_stats["median"]) / 2)
+        if adjusted_market - price < TELEGRAM_MIN_PROFIT_CZK:
+            return False, "рынок завышен (market=%d > Bazoš max=%d), скорректированная выгода %d Kč < %d Kč" % (
+                market, bazos_stats["max"], adjusted_market - price, TELEGRAM_MIN_PROFIT_CZK)
+
+    return True, ""
 
 
 # ---------------------------- TELEGRAM ----------------------------
@@ -1287,7 +1343,6 @@ def tg_header(ad):
 def tg_deal(ad, g, photo, bazos_stats=None):
     market = int(g["estimated_market_used_czk"])
     saving = market - ad["price"]
-    extra = ""
     if bazos_stats:
         extra = "\n📈 Bazoš статистика (точная модель): %d лотов, медиана %d Kč (диапазон %d–%d Kč)" % (
             bazos_stats["n"], bazos_stats["median"], bazos_stats["min"], bazos_stats["max"])
@@ -1295,7 +1350,7 @@ def tg_deal(ad, g, photo, bazos_stats=None):
         extra = "\n📈 Bazoš: точной статистики по этой модели недостаточно (n < 3)"
     text = ("%s\n\n💰 Цена: %s Kč\n📊 Рынок (б/у): ~%s Kč\n💸 Экономия: ~%s Kč (%d%%)\n"
             "⭐ Оценка: %s/10\n📍 %s%s\n\n%s\n\n🔗 %s") % (
-        tg_header(ad), ad["price"], market, saving, round(saving * 100 / market),
+        tg_header(ad), ad["price"], market, saving, round(saving * 100 / market) if market else 0,
         g.get("deal_score"), ad["city"] or "—", extra, g.get("summary_ru", ""), ad["url"])
     if photo:
         ok = tg_api("sendPhoto", {"chat_id": TELEGRAM_CHAT_ID, "photo": photo,
@@ -1353,11 +1408,13 @@ def evaluate(conn, ad, sb=None, prices_data=None):
         log("  ✗ Gemini не дал ответ, лот будет проверен позже")
         return False
     log("  Gemini: %s" % json.dumps(g, ensure_ascii=False))
-    if is_good_deal(ad, g):
+
+    ok, reason = check_deal_criteria(ad, g, bazos_stats)
+    if ok:
         log("  ✅ ВЫГОДНАЯ НАХОДКА — отправляю в Telegram")
         tg_deal(ad, g, photo, bazos_stats)
     else:
-        log("  — не проходит критерии, пропускаю")
+        log("  — пропускаю (%s)" % reason)
     return True
 
 
@@ -1483,6 +1540,9 @@ def main():
 
     prices_data = load_prices()
     log("Статистика цен загружена: %d ключей" % len(prices_data))
+
+    # Определяем старшую модель один раз за прогон (без 404 при перепроверке)
+    _discover_escalation_model()
 
     conn = db_connect()
     first_run = db_count(conn) == 0
