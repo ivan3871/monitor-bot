@@ -76,16 +76,19 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 
 # ЖЁСТКИЙ белый список лёгких flash-моделей (порядок = приоритет). Других моделей скрипт не использует.
 ALLOWED_GEMINI_MODELS = [
-    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash-lite",          # 15 RPM / 500 RPD
+    "gemini-3.1-flash-lite",          # 15 RPM / 500 RPD
     "gemini-3.1-flash-lite-preview",
-    "gemini-3-flash-preview",
+    "gemini-3-flash-preview",         # обычные Flash: всего 5 RPM / 20 RPD — только в запас
     "gemini-flash-latest",
-    "gemini-3.5-flash",
 ]
 # Рабочий список: в main() сверяется с models.list (остаются только доступные ключу модели из белого списка).
 GEMINI_MODELS = list(ALLOWED_GEMINI_MODELS)
 GEMINI_MODEL_BLACKLIST = set()     # постоянный блэклист — только после HTTP 404
 _MODEL_COOLDOWN = {}
+GEMINI_MIN_INTERVAL_SEC = 4.2      # пауза между вызовами Gemini API (лимит 15 RPM)
+LAST_GEMINI_CALL_TS = 0.0          # время последнего запроса к Gemini
+GEMINI_DAILY_QUOTA_COOLDOWN_SEC = 6 * 3600   # модель с исчерпанным суточным лимитом (RPD) до конца прогона не трогаем
 GEMINI_MAX_CONSECUTIVE_429 = 3     # столько 429 подряд на одном лоте — прерываем перебор моделей
 GEMINI_GLOBAL_COOLDOWN_SEC = 30    # общий cooldown Gemini API после этого
 _GEMINI_GLOBAL_COOLDOWN_UNTIL = [0.0]
@@ -106,7 +109,7 @@ AUKRO_MAX_CONSECUTIVE_CF_ERRORS = 3
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
-AUKRO_ENABLED = True
+AUKRO_ENABLED = False   # в GitHub Actions Cloudflare блокирует Aukro (403); True — включить вручную
 AUKRO_CATEGORY_URLS = [
     "https://aukro.cz/mobilni-telefony",
     "https://aukro.cz/pocitace-a-hry",
@@ -1316,6 +1319,15 @@ def _safe_json_load(text):
     raise ValueError("не удалось разобрать JSON")
 
 
+def _throttle_gemini():
+    """Не чаще одного запроса к Gemini раз в GEMINI_MIN_INTERVAL_SEC (15 RPM)."""
+    global LAST_GEMINI_CALL_TS
+    wait = GEMINI_MIN_INTERVAL_SEC - (time.time() - LAST_GEMINI_CALL_TS)
+    if wait > 0:
+        time.sleep(wait)
+    LAST_GEMINI_CALL_TS = time.time()
+
+
 def _post_gemini(model, prompt):
     if _is_model_in_cooldown(model):
         log("  модель %s в cooldown, пропускаю" % model)
@@ -1326,6 +1338,8 @@ def _post_gemini(model, prompt):
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json"},
     }
+    check_time_budget("gemini")
+    _throttle_gemini()
     check_time_budget("gemini")
     try:
         r = requests.post(url, json=payload, timeout=GEMINI_TIMEOUT,
@@ -1358,7 +1372,17 @@ def _post_gemini(model, prompt):
         log("  модель %s: HTTP 404 — %s" % (model, r.text[:150]))
         _blacklist_model(model)
         return None, 404
-    if r.status_code in (400, 403, 429, 500, 502, 503, 504):
+    if r.status_code == 429:
+        t = r.text.lower()
+        daily = "perday" in t and "perminute" not in t
+        log("  модель %s: HTTP 429 — %s" % (model, r.text[:150]))
+        if daily:
+            log("  модель %s: суточный лимит исчерпан — пропускаю её до конца прогона" % model)
+            _set_model_cooldown(model, GEMINI_DAILY_QUOTA_COOLDOWN_SEC)
+        else:
+            _set_model_cooldown(model, GEMINI_COOLDOWN_SEC)
+        return None, 429
+    if r.status_code in (400, 403, 500, 502, 503, 504):
         log("  модель %s: HTTP %s — %s" % (model, r.status_code, r.text[:150]))
         _set_model_cooldown(model, GEMINI_COOLDOWN_SEC)
         return None, r.status_code
