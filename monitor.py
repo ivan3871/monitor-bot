@@ -30,26 +30,26 @@ MIN_PRICE_CZK = 1500
 STOP_WORDS = ["koupím", "poptávka", "sháním", "na náhradní díly", "na díly", "nefunkční", "jen obal", "pouze obal", "jen krabice", "prázdná krabice", "kryt"]
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 
-# Двухэтапная оценка: быстрая модель -> при deal_score >= ESCALATE_SCORE перепроверка старшей моделью.
-GEMINI_MODEL_FAST = "gemini-3.5-flash-lite"
-# Резервные старшие модели для контрольной перепроверки. Порядок = приоритет.
-# Перебор идёт сверху вниз, первая доступная (HTTP 200) используется.
-GEMINI_MODEL_ESCALATION_CANDIDATES = [
-    "gemini-3-flash-preview",
-    "gemini-3-pro-preview",
-    "gemini-2.5-flash",
-    "gemini-2.5-pro",
-    "gemini-2.5-flash-lite",
-]
-# Кэш определённой в этом прогоне старшей модели (заполняется один раз).
-_ESCALATION_MODEL = None
+# Базовая модель для первичной оценки. Будет использована, только если
+# реально доступна в списке `models.list` и поддерживает generateContent.
+GEMINI_MODEL_PREFERRED = "gemini-3.5-flash-lite"
+# Префикс, по которому отбираем динамические модели-кандидаты из models.list.
+GEMINI_MODEL_PREFIXES = ("gemini-",)
+# Явно нерабочие на этом аккаунте — не пытаемся их использовать.
+GEMINI_MODEL_BLACKLIST = set()  # заполняется по факту 404/403 в рантайме
 
 ESCALATE_SCORE = 8
 
 # Критерии отправки в Telegram
-TELEGRAM_MIN_DEAL_SCORE = 8          # отправляем от 8 (а не от 9, как раньше)
-TELEGRAM_MIN_PROFIT_CZK = 1200       # минимальная чистая выгода для отправки
-TELEGRAM_MIN_DISCOUNT_RATIO = 0.15   # или скидка >= 15% от рынка
+TELEGRAM_MIN_DEAL_SCORE = 8
+TELEGRAM_MIN_PROFIT_CZK = 1200
+TELEGRAM_MIN_DISCOUNT_RATIO = 0.15
+
+# Кэши и состояние переключения моделей
+_MODEL_LIST_CACHE = None          # список имён доступных моделей (без "models/")
+_MODEL_ORDER = None               # порядок моделей для вызовов (preferred + динамические)
+_ESCALATION_MODEL = None          # выбранная старшая модель для перепроверки
+_MODEL_COOLDOWN = {}              # model -> timestamp, до которого её не вызываем (503/429/timeout)
 
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
@@ -1109,7 +1109,123 @@ def sale_info(ad):
     return "Bazoš (обычное объявление)"
 
 
+# --------- ДИНАМИЧЕСКОЕ ОПРЕДЕЛЕНИЕ ДОСТУПНЫХ МОДЕЛЕЙ ----------
+def _fetch_available_models():
+    """GET /v1beta/models -> список имён моделей, поддерживающих generateContent.
+    Возвращает [] если список получить не удалось."""
+    try:
+        r = requests.get(GEMINI_LIST_URL, params={"key": GEMINI_API_KEY}, timeout=20)
+    except Exception as e:
+        log("  ⚠ не удалось получить список моделей (%s)" % type(e).__name__)
+        return []
+    if r.status_code != 200:
+        log("  ⚠ models.list вернул HTTP %s" % r.status_code)
+        return []
+    try:
+        data = r.json()
+    except Exception:
+        log("  ⚠ models.list вернул не-JSON")
+        return []
+    names = []
+    for m in data.get("models", []):
+        name = m.get("name") or ""
+        if name.startswith("models/"):
+            name = name[len("models/"):]
+        if not name:
+            continue
+        methods = m.get("supportedGenerationMethods") or m.get("supportedActions") or []
+        if methods and "generateContent" not in methods:
+            continue
+        names.append(name)
+    return names
+
+
+def _rank_models(names):
+    """Упорядочиваем модели: сначала preferred (если есть), потом остальные gemini-*.
+    Отсекаем модели, не начинающиеся с разрешённых префиксов, и блэклист."""
+    allowed = [n for n in names
+               if any(n.startswith(p) for p in GEMINI_MODEL_PREFIXES)
+               and n not in GEMINI_MODEL_BLACKLIST]
+    order = []
+    if GEMINI_MODEL_PREFERRED in allowed:
+        order.append(GEMINI_MODEL_PREFERRED)
+    # остальные модели: сначала «более новые» по номеру версии в названии (эвристика),
+    # чтобы в приоритете были gemini-3.* и т.п.
+    def version_key(n):
+        m = re.search(r"(\d+)\.(\d+)", n)
+        if not m:
+            return (0, 0)
+        return (int(m.group(1)), int(m.group(2)))
+    rest = sorted([n for n in allowed if n not in order], key=version_key, reverse=True)
+    order.extend(rest)
+    return order
+
+
+def _init_model_order():
+    """Один раз за прогон формирует порядок моделей.
+    Динамически из models.list; если список не получен — пробуем preferred как единственный шанс."""
+    global _MODEL_LIST_CACHE, _MODEL_ORDER
+    if _MODEL_ORDER is not None:
+        return _MODEL_ORDER
+    names = _fetch_available_models()
+    _MODEL_LIST_CACHE = names
+    if names:
+        order = _rank_models(names)
+        if order:
+            _MODEL_ORDER = order
+            log("  доступные модели generateContent: %s" % ", ".join(_MODEL_ORDER[:8]) +
+                (" ..." if len(_MODEL_ORDER) > 8 else ""))
+            return _MODEL_ORDER
+        log("  ⚠ в models.list нет подходящих gemini-* моделей с generateContent")
+    # fallback: только preferred (может не работать, но других данных нет)
+    _MODEL_ORDER = [GEMINI_MODEL_PREFERRED]
+    log("  ⚠ использую только %s (список моделей недоступен)" % GEMINI_MODEL_PREFERRED)
+    return _MODEL_ORDER
+
+
+def _is_model_in_cooldown(model):
+    until = _MODEL_COOLDOWN.get(model, 0)
+    return until > time.time()
+
+
+def _set_model_cooldown(model, seconds):
+    _MODEL_COOLDOWN[model] = time.time() + seconds
+
+
+def _blacklist_model(model):
+    if model not in GEMINI_MODEL_BLACKLIST:
+        GEMINI_MODEL_BLACKLIST.add(model)
+        log("  ✗ модель %s добавлена в блэклист (HTTP 404/403)" % model)
+    global _MODEL_ORDER
+    if _MODEL_ORDER:
+        _MODEL_ORDER = [m for m in _MODEL_ORDER if m != model]
+
+
+def _pick_escalation_model():
+    """Старшая модель для перепроверки (deal_score >= 8).
+    Берём первую доступную модель из общего списка, отличную от preferred."""
+    global _ESCALATION_MODEL
+    if _ESCALATION_MODEL is not None:
+        return _ESCALATION_MODEL
+    order = _init_model_order()
+    for m in order:
+        if m != GEMINI_MODEL_PREFERRED and not _is_model_in_cooldown(m):
+            _ESCALATION_MODEL = m
+            log("  старшая модель для перепроверки: %s" % m)
+            return m
+    # если preferred — единственная доступная, используем её же
+    _ESCALATION_MODEL = GEMINI_MODEL_PREFERRED
+    log("  старшая модель для перепроверки: %s (других нет)" % _ESCALATION_MODEL)
+    return _ESCALATION_MODEL
+
+
 def _post_gemini(model, prompt):
+    """Один вызов generateContent. Возвращает (data_or_None, http_status_or_None).
+    На 404/403 модель добавляется в блэклист. На 503/429/timeout — cooldown 60 с."""
+    if _is_model_in_cooldown(model):
+        log("  модель %s в cooldown, пропускаю" % model)
+        return None, 429
+
     url = GEMINI_URL.format(model=model)
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
@@ -1119,70 +1235,57 @@ def _post_gemini(model, prompt):
         r = requests.post(url, json=payload, timeout=25,
                           headers={"Content-Type": "application/json", "x-goog-api-key": GEMINI_API_KEY})
     except requests.exceptions.Timeout:
-        log("  модель %s недоступна (таймаут 25 с)" % model)
+        log("  модель %s недоступна (таймаут 25 с), cooldown 60 с" % model)
+        _set_model_cooldown(model, 60)
         return None, None
     except Exception as e:
         log("  модель %s недоступна (%s)" % (model, type(e).__name__))
+        _set_model_cooldown(model, 30)
         return None, None
 
-    if r.status_code != 200:
-        log("  модель %s недоступна (HTTP %s)" % (model, r.status_code))
+    if r.status_code == 200:
+        try:
+            text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+            text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M).strip()
+            data = json.loads(text)
+            if isinstance(data, list) and data:
+                data = data[0]
+            if not isinstance(data, dict):
+                raise ValueError("ответ не JSON-объект")
+            return data, 200
+        except Exception as e:
+            log("  модель %s вернула неверный ответ (%s)" % (model, e))
+            return None, 200
+
+    # Не-200
+    if r.status_code in (404, 403):
+        _blacklist_model(model)
         return None, r.status_code
-
-    try:
-        text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-        text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M).strip()
-        data = json.loads(text)
-        if isinstance(data, list) and data:
-            data = data[0]
-        if not isinstance(data, dict):
-            raise ValueError("ответ не JSON-объект")
-        return data, 200
-    except Exception as e:
-        log("  модель %s вернула неверный ответ (%s)" % (model, e))
-        return None, 200
+    if r.status_code in (429, 503, 500, 502, 504):
+        log("  модель %s недоступна (HTTP %s), cooldown 60 с" % (model, r.status_code))
+        _set_model_cooldown(model, 60)
+        return None, r.status_code
+    log("  модель %s недоступна (HTTP %s)" % (model, r.status_code))
+    _set_model_cooldown(model, 30)
+    return None, r.status_code
 
 
-def _discover_escalation_model():
-    """Один раз за прогон определяет доступную старшую модель через модели по приоритету.
-    Сначала пробует GET /v1beta/models, затем fallback-перебор кандидатов."""
-    global _ESCALATION_MODEL
-    if _ESCALATION_MODEL is not None:
-        return _ESCALATION_MODEL
-
-    # Попытка 1: запросить список моделей и выбрать лучшую доступную.
-    try:
-        r = requests.get(GEMINI_LIST_URL, params={"key": GEMINI_API_KEY}, timeout=20)
-        if r.status_code == 200:
-            data = r.json()
-            available = set()
-            for m in data.get("models", []):
-                name = m.get("name", "")
-                if name.startswith("models/"):
-                    name = name[len("models/"):]
-                actions = m.get("supportedActions") or m.get("supported_actions") or []
-                # список моделей может не содержать supportedActions — тогда считаем доступной
-                if not actions or "generateContent" in actions:
-                    available.add(name)
-            for cand in GEMINI_MODEL_ESCALATION_CANDIDATES:
-                if cand in available and cand != GEMINI_MODEL_FAST:
-                    _ESCALATION_MODEL = cand
-                    log("  старшая модель выбрана из списка доступных: %s" % cand)
-                    return _ESCALATION_MODEL
-        else:
-            log("  не удалось получить список моделей (HTTP %s), перебираю кандидатов" % r.status_code)
-    except Exception as e:
-        log("  ошибка запроса списка моделей (%s), перебираю кандидатов" % type(e).__name__)
-
-    # Попытка 2: перебор кандидатов "на ощупь" (без реального запроса — только по имени).
-    for cand in GEMINI_MODEL_ESCALATION_CANDIDATES:
-        if cand != GEMINI_MODEL_FAST:
-            _ESCALATION_MODEL = cand
-            log("  старшая модель выбрана перебором: %s" % cand)
-            return _ESCALATION_MODEL
-
-    _ESCALATION_MODEL = GEMINI_MODEL_FAST
-    return _ESCALATION_MODEL
+def _call_with_fallback(prompt, skip_model=None):
+    """Пробует модели по порядку (с учётом cooldown/блэклиста).
+    Возвращает (data_or_None, model_used_or_None)."""
+    order = _init_model_order()
+    for model in order:
+        if skip_model and model == skip_model:
+            continue
+        if _is_model_in_cooldown(model):
+            continue
+        data, status = _post_gemini(model, prompt)
+        if isinstance(data, dict):
+            return data, model
+        # 503/429/timeout — короткая пауза и сразу к следующей модели
+        if status in (429, 503, 500, 502, 504, None):
+            time.sleep(random.uniform(1.0, 2.0))
+    return None, None
 
 
 def _normalize_gemini(g):
@@ -1204,30 +1307,20 @@ def _normalize_gemini(g):
 
 
 def ask_gemini(ad, desc, bazos_stats_text=""):
-    """Двухэтапно: быстрая модель → при deal_score >= ESCALATE_SCORE перепроверка старшей моделью.
-    Старшая модель выбирается один раз за прогон, без падений с HTTP 404."""
+    """Двухэтапно: быстрая модель → при deal_score >= ESCALATE_SCORE перепроверка старшей.
+    Все модели берутся из динамического списка models.list; при 404/503/429/timeout —
+    cooldown модели, короткая пауза и переход к следующей доступной."""
     prompt = PROMPT.format(title=ad["title"], price=ad["price"], city=ad["city"] or "?",
                            desc=desc or "(пусто)", sale_info=sale_info(ad),
                            bazos_stats=bazos_stats_text or "нет")
 
-    # Этап 1 — быстрая модель
-    g, status = _post_gemini(GEMINI_MODEL_FAST, prompt)
+    # Этап 1 — первая доступная модель (по порядку: preferred -> остальные)
+    g, used = _call_with_fallback(prompt)
     if not isinstance(g, dict):
-        # fallback на список доступных быстрых моделей
-        for model in ["gemini-2.5-flash-lite", "gemini-2.5-flash"]:
-            if model == GEMINI_MODEL_FAST:
-                continue
-            g, status = _post_gemini(model, prompt)
-            if isinstance(g, dict):
-                log("  ответила fallback-модель: %s" % model)
-                break
-        if not isinstance(g, dict):
-            log("  ✗ ни одна модель не ответила")
-            return None
-        return _normalize_gemini(g)
-
+        log("  ✗ ни одна модель не ответила (после перебора всех доступных)")
+        return None
     g = _normalize_gemini(g)
-    log("  ответила модель: %s (deal_score=%s)" % (GEMINI_MODEL_FAST, g.get("deal_score")))
+    log("  ответила модель: %s (deal_score=%s)" % (used, g.get("deal_score")))
 
     # Этап 2 — перепроверка старшей моделью при высоком deal_score
     try:
@@ -1235,32 +1328,33 @@ def ask_gemini(ad, desc, bazos_stats_text=""):
     except (TypeError, ValueError):
         score = 0
     if score >= ESCALATE_SCORE:
-        smart = _discover_escalation_model()
+        smart = _pick_escalation_model()
+        # если старшая модель совпадает с той, что уже ответила — повторно её не дёргаем
+        if smart == used:
+            log("  ⤴ deal_score=%d, но перепроверка той же моделью не нужна" % score)
+            return g
         log("  ⤴ deal_score=%d >= %d — контрольная перепроверка моделью %s" % (
             score, ESCALATE_SCORE, smart))
-        g2, _ = _post_gemini(smart, prompt)
+        g2, status = _post_gemini(smart, prompt)
         if isinstance(g2, dict):
             g2 = _normalize_gemini(g2)
             log("  подтверждение %s: deal_score=%s" % (smart, g2.get("deal_score")))
             return g2
-        log("  старшая модель не ответила — оставляю вердикт быстрой модели")
+        # старшая упала — пробуем следующую доступную (кроме уже использованной)
+        log("  старшая модель не ответила (HTTP %s), ищу следующую" % status)
+        g3, alt = _call_with_fallback(prompt, skip_model=used)
+        if isinstance(g3, dict):
+            g3 = _normalize_gemini(g3)
+            log("  подтверждение альтернативой %s: deal_score=%s" % (alt, g3.get("deal_score")))
+            return g3
+        log("  ни одна модель для перепроверки не ответила — оставляю вердикт %s" % used)
     return g
 
 
 # ------------------------------ ПРОВЕРКА СДЕЛКИ ------------------------------
 def check_deal_criteria(ad, g, bazos_stats=None):
     """Возвращает (ok, reason). ok=True — отправлять в Telegram.
-    Всегда возвращает понятную причину отсева (для лога).
-
-    Критерии отправки:
-    - is_target_item == True
-    - deal_score >= TELEGRAM_MIN_DEAL_SCORE (8)
-    - is_liquid == True
-    - выгода (market - price) >= TELEGRAM_MIN_PROFIT_CZK (1200) ИЛИ скидка >= 15%
-    - НЕ скам (summary_ru не начинается с "⚠️ Возможен скам")
-    - is_broken допускается, если deal_score >= 8 и в summary_ru явно указано, что лот под ремонт
-      и цена перекрывает ремонт (проверяется эвристикой по тексту).
-    """
+    Всегда возвращает понятную причину отсева."""
     try:
         market = int(g.get("estimated_market_used_czk") or 0)
         score = int(g.get("deal_score") or 0)
@@ -1286,7 +1380,6 @@ def check_deal_criteria(ad, g, bazos_stats=None):
     profit = market - price
     discount = (profit / market) if market > 0 else 0.0
 
-    # is_broken: допускается только если deal_score >= 8 и в summary явно про ремонт/перекрытие
     if g.get("is_broken") is True:
         repair_words = ("ремонт", "под ремонт", "перекрывает", "repair", "oprava")
         if not any(w in summary.lower() for w in repair_words):
@@ -1298,9 +1391,7 @@ def check_deal_criteria(ad, g, bazos_stats=None):
         return False, "выгода %d Kč < %d Kč и скидка %d%% < %d%%" % (
             profit, TELEGRAM_MIN_PROFIT_CZK, round(discount * 100), round(TELEGRAM_MIN_DISCOUNT_RATIO * 100))
 
-    # Дополнительная проверка на случай, если bazos_stats известна и market сильно завышен
     if bazos_stats and market > bazos_stats["max"] * 1.25:
-        # Рынок оценён намного выше реального максимума Bazoš — снижаем доверие
         adjusted_market = int((market + bazos_stats["median"]) / 2)
         if adjusted_market - price < TELEGRAM_MIN_PROFIT_CZK:
             return False, "рынок завышен (market=%d > Bazoš max=%d), скорректированная выгода %d Kč < %d Kč" % (
@@ -1541,8 +1632,8 @@ def main():
     prices_data = load_prices()
     log("Статистика цен загружена: %d ключей" % len(prices_data))
 
-    # Определяем старшую модель один раз за прогон (без 404 при перепроверке)
-    _discover_escalation_model()
+    # Один раз за прогон: получить список доступных моделей и построить порядок
+    _init_model_order()
 
     conn = db_connect()
     first_run = db_count(conn) == 0
