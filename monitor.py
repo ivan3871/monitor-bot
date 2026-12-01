@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 """
 monitor.py — мониторинг Bazoš.cz и Aukro.cz + оценка через Gemini + уведомления в Telegram.
-Зависимости: requests, beautifulsoup4 (парсер html.parser), seleniumbase (для Aukro).
-Запуск (a-Shell):  pip install requests beautifulsoup4 seleniumbase   затем   python monitor.py
+Зависимости: requests, beautifulsoup4, seleniumbase (опционально для Aukro).
+Запуск (a-Shell):  pip install requests beautifulsoup4   затем   python monitor.py
 """
 
 import hashlib
@@ -26,7 +26,13 @@ except ImportError:
     SB = None
 
 # ============================ НАСТРОЙКИ ============================
-# Список ключевых слов: Bazoš и Aukro ищутся и по общим категориям, и по этим запросам.
+# Жёсткий таймер на весь прогон — чтобы GitHub Actions не висел 30+ минут
+MAX_RUNTIME_SECONDS = 300          # 5 минут максимум
+REQUEST_TIMEOUT = 9                # таймаут сетевых запросов
+GEMINI_TIMEOUT = 12                # таймаут запроса к Gemini
+GEMINI_COOLDOWN_SEC = 20           # короткий cooldown при 429/503 (не 60с!)
+
+# Ключевые слова: Bazoš и Aukro ищутся и по общим категориям, и по этим запросам
 SEARCH_KEYWORDS = [
     "Ray-Ban Meta", "DJI", "Avata", "Mini 4", "PlayStation 5", "PS5", "Meta Quest",
     "Oculus", "Apple Watch", "AirPods", "Garmin", "GoPro", "Insta360", "projektor",
@@ -39,41 +45,46 @@ CATEGORY_URLS = [
     "https://pc.bazos.cz/",
     "https://foto.bazos.cz/",
 ]
-# Шаблон поиска Bazoš (без параметра rubriky ограничиваем «www» — все категории)
 BAZOS_SEARCH_URL = ("https://www.bazos.cz/search.php?hledat={query}"
                     "&rubriky=www&hlokalita=&humkreis=25&cenaod=&cenado=&order=")
 
 MIN_PRICE_CZK = 1500
-STOP_WORDS = ["koupím", "poptávka", "sháním", "na náhradní díly", "na díly", "nefunkční",
-              "jen obal", "pouze obal", "jen krabice", "prázdná krabice", "kryt"]
+
+# Стоп-слова: и в заголовке, и в описании. Всё в lowercase, поиск подстрокой.
+STOP_WORDS = [
+    "poptávám", "poptavka", "koupím", "koupim", "sháním", "shanim",
+    "pronájem", "pronajem", "půjčím", "pujcim",
+    "na díly", "na dily", "náhradní díly", "nahradni dily",
+    "nefunkční", "nefunkcni", "rozbitý", "rozbity",
+    "prasklý", "praskly", "poškozený", "poskozeny",
+    "blokovaný", "blokovany", "icloud", "mdm",
+    "kryt", "pouzdro", "obal", "řemínek", "reminek",
+]
+
+# Дополнительные признаки «только аксессуар» — если в заголовке нет самого устройства
+ACCESSORY_ONLY_WORDS = ["nabíječka", "nabijecka", "kabel", "kablik", "dokovací stanice", "dock"]
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 
-GEMINI_MODEL_PREFERRED = "gemini-3.5-flash-lite"
-GEMINI_MODEL_PREFIXES = ("gemini-",)
-GEMINI_MODEL_EXCLUDE_SUBSTRINGS = ("tts", "transcribe", "live", "embedding", "imagen", "veo")
+# Только быстрые текстовые модели. Никаких image/audio/tts/computer-use.
+GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+GEMINI_MODEL_PREFERRED = GEMINI_MODELS[0]
 GEMINI_MODEL_BLACKLIST = set()
-
-ESCALATE_SCORE = 8
-
-TELEGRAM_MIN_DEAL_SCORE = 8
-TELEGRAM_MIN_PROFIT_CZK = 1200
-TELEGRAM_MIN_DISCOUNT_RATIO = 0.15
-
-# Лимит телефонов/iPhone в одном прогоне, чтобы дроны и прочие ништяки не задавились
-MAX_PHONE_ITEMS_PER_RUN = 10
-# Aukro: минимальная текущая ставка аукциона, чтобы не спамить лотами за 1 Kč
-AUKRO_MIN_AUCTION_BID_CZK = 300
-
-_MODEL_LIST_CACHE = None
-_MODEL_ORDER = None
 _ESCALATION_MODEL = None
+
+# Пороги отправки в Telegram — «только жир»
+TELEGRAM_MIN_DEAL_SCORE = 9                 # deal_score >= 9
+TELEGRAM_MIN_DISCOUNT_RATIO = 0.30          # цена <= рынок * 0.70 (скидка >= 30%)
+TELEGRAM_MIN_PROFIT_CZK = 1500              # реальная выгода не меньше 1500 Kč
+TELEGRAM_MAX_PHONE_ITEMS_PER_RUN = 8        # ограничим iPhone/телефоны, чтобы не жрали время
+
+AUKRO_MIN_AUCTION_BID_CZK = 300
+AUKRO_MAX_CONSECUTIVE_CF_ERRORS = 3         # после 3 подряд 403/таймаутов — стоп Aukro
+
 _MODEL_COOLDOWN = {}
 
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-CHECK_INTERVAL_SEC = 120
-RUN_ONCE = False
 
 # --- Aukro.cz ---
 AUKRO_ENABLED = True
@@ -90,13 +101,14 @@ AUKRO_STREAMS = [
 ]
 AUKRO_AUCTION_MAX_MINUTES = 120
 
-USE_LIQUID_PREFILTER = False  # при поиске по ключевикам он мешает
+USE_LIQUID_PREFILTER = False
 LIQUID_KEYWORDS = [
-    "playstation", "ps5", "ps4", "ps 5", "ps 4", "xbox", "nintendo", "switch", "steam deck", "konzol",
+    "playstation", "ps5", "ps4", "ps 5", "ps 4", "xbox", "nintendo", "switch", "steam deck",
     "dji", "mavic", "avata", "fpv", "dron", "drone",
     "iphone", "macbook", "ipad", "apple", "airpods", "watch", "mac mini", "imac",
-    "sony", "canon", "nikon", "fuji", "gopro", "insta360", "lumix", "objektiv", "fotoaparát", "fotoaparat", "kamera",
-    "rtx", "gtx", "radeon", "geforce", "nvidia", "grafick", "herní", "gaming", "notebook", "laptop",
+    "sony", "canon", "nikon", "fuji", "gopro", "insta360", "lumix", "objektiv",
+    "fotoaparát", "fotoaparat", "kamera", "rtx", "gtx", "radeon", "geforce",
+    "nvidia", "grafick", "herní", "gaming", "notebook", "laptop",
     "ray-ban", "rayban", "meta", "quest", "oculus", "garmin", "projektor", "dyson",
 ]
 
@@ -108,10 +120,8 @@ PRICES_STATS_MIN_SAMPLES = 3
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bazos_seen.db")
 GEMINI_URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
               "{model}:generateContent")
-GEMINI_LIST_URL = "https://generativelanguage.googleapis.com/v1beta/models"
-RATE_LIMIT_PAUSE_SEC = 300
-FIRST_RUN_TEST_COUNT = 2
 
+FIRST_RUN_TEST_COUNT = 2
 FINGERPRINT_WINDOW_DAYS = 14
 
 HEADERS = {
@@ -131,17 +141,34 @@ _NON_TEXT_RE = re.compile(
     flags=re.UNICODE,
 )
 
+# Глобальный таймер прогона
+RUN_START_TS = time.time()
+
 
 class RateLimited(Exception):
     """Сервер ответил 429."""
 
 
+class TimeBudgetExceeded(Exception):
+    """Общий таймер прогона исчерпан."""
+
+
 def log(msg):
-    print("[%s] %s" % (datetime.now().strftime("%H:%M:%S"), msg), flush=True)
+    elapsed = int(time.time() - RUN_START_TS)
+    print("[%s +%ds] %s" % (datetime.now().strftime("%H:%M:%S"), elapsed, msg), flush=True)
 
 
-def pause():
-    time.sleep(random.uniform(2.5, 5.0))
+def check_time_budget(stage=""):
+    if time.time() - RUN_START_TS > MAX_RUNTIME_SECONDS:
+        raise TimeBudgetExceeded("время прогона исчерпано%s" % ((" (" + stage + ")") if stage else ""))
+
+
+def pause_short():
+    time.sleep(random.uniform(0.3, 0.9))
+
+
+def pause_medium():
+    time.sleep(random.uniform(1.5, 2.5))
 
 
 # ------------------------------ БАЗА ------------------------------
@@ -459,11 +486,17 @@ def format_stats_for_prompt(stats):
 
 # ----------------------------- СЕТЬ -------------------------------
 def fetch(url, delay=None, referer=None):
+    check_time_budget("fetch")
     if delay:
         time.sleep(random.uniform(*delay))
     else:
-        pause()
-    r = session.get(url, timeout=25, headers={"Referer": referer} if referer else None)
+        pause_short()
+    try:
+        r = session.get(url, timeout=REQUEST_TIMEOUT,
+                        headers={"Referer": referer} if referer else None)
+    except requests.exceptions.Timeout:
+        log("  ⏱ таймаут запроса: %s" % url[:80])
+        raise
     if r.status_code == 429:
         raise RateLimited(url)
     if r.encoding is None or r.encoding.lower() == "iso-8859-1":
@@ -481,14 +514,18 @@ CF_MARKERS = ("Just a moment", "Enable JavaScript")
 
 
 def fetch_aukro_html(url, sb=None):
+    check_time_budget("fetch_aukro")
     if sb is None:
         return fetch(url, referer="https://aukro.cz/")
-    pause()
-    sb.uc_open_with_reconnect(url, reconnect_time=4)
-    html = sb.get_page_source()
+    time.sleep(random.uniform(0.3, 0.8))
+    try:
+        sb.uc_open_with_reconnect(url, reconnect_time=3)
+        html = sb.get_page_source()
+    except Exception as e:
+        log("  ⏱ таймаут/ошибка Aukro: %s" % type(e).__name__)
+        return HtmlPage("", 408)
     if any(m in html for m in CF_MARKERS):
-        log("  Cloudflare: жду завершения проверки браузера...")
-        sb.sleep(4)
+        sb.sleep(2)
         html = sb.get_page_source()
     if any(m in html for m in CF_MARKERS) and 'id="ng-state"' not in html and 'id="jsonld-LISTING"' not in html:
         return HtmlPage(html, 403)
@@ -590,7 +627,7 @@ RELAXED_TIME_RE = re.compile(r"((?:\d+\s*" + UNIT_STRICT + r"(?!\w)[\s,]*){1,4})
 UNIT_RE = re.compile(r"(\d+)\s*(" + UNIT_ANY + r")(?!\w)", re.I)
 DAYS_MARK_RE = re.compile(r"\b(?:dní|dnů|dny|den)\b", re.I)
 END_KEY_RE = re.compile(r"[a-z]*(?:end(?:s|ing)?|expir(?:es|ation|y)?)(?:date|time|at)?", re.I)
-AUKRO_FALLBACK_TOP_N = 15
+AUKRO_FALLBACK_TOP_N = 12
 
 
 def aukro_id_from_url(href):
@@ -1100,39 +1137,65 @@ def parse_detail_aukro(html, item_id):
 def aukro_diag(r):
     soup = BeautifulSoup(r.text, "html.parser")
     n_links = len(set(aukro_id_from_url(a["href"]) for a in soup.find_all("a", href=True)) - {None})
-    log("  ⚠ Aukro: HTTP %s, размер HTML: %d байт, ссылок на лоты: %d, jsonld-LISTING: %s, ng-state: %s" % (
-        r.status_code, len(r.text), n_links,
-        "есть" if soup.find("script", id="jsonld-LISTING") else "нет",
-        "есть" if soup.find("script", id="ng-state") else "нет"))
-    if r.status_code in (401, 403):
-        log("  Aukro отклонил запрос (возможна защита от ботов)")
-    log("  Начало страницы: %s" % page_text_preview(r.text))
+    log("  ⚠ Aukro: HTTP %s, размер HTML: %d байт, ссылок на лоты: %d" % (
+        r.status_code, len(r.text), n_links))
 
 
-# ------------------------------ ФИЛЬТР ----------------------------
-def passes_prefilter(ad):
-    if ad["price"] is None:
+# -------------------------- ЖЁСТКИЙ ПРЕДФИЛЬТР ---------------------
+_NON_DEVICE_KEYWORDS = [
+    "auto", "autodíl", "autodil", "pneu", "guma", "kolo", "kola",
+    "oblečení", "obleceni", "tričko", "tricko", "bunda", "kalhoty", "boty",
+    "hračka", "hracka", "hračky", "hracky", "panenka", "lego",
+    "byt", "dům", "dum", "pozemek", "nemovitost", "pronájem bytu",
+]
+
+
+def hard_prefilter(ad, keyword=None):
+    """Возвращает (ok, reason). Режет мусор ДО Gemini."""
+    title = (ad.get("title") or "")
+    snippet = (ad.get("snippet") or "")
+    title_l = title.lower()
+    text_l = (title + " " + snippet).lower()
+
+    # 1. Цена
+    price = ad.get("price")
+    if price is None:
         return False, "нет цены"
-    if ad["price"] < MIN_PRICE_CZK:
-        return False, "цена ниже минимума (%s)" % ad["price"]
-    t = ad["title"].lower()
+    if price <= 1:
+        return False, "цена 0/1 Kč (мусор)"
+    if price < MIN_PRICE_CZK:
+        return False, "цена %s < %s Kč" % (price, MIN_PRICE_CZK)
+
+    # 2. Стоп-слова
     for w in STOP_WORDS:
-        if w in t:
+        if w in text_l:
             return False, "стоп-слово «%s»" % w
-    if USE_LIQUID_PREFILTER and not any(k in t for k in LIQUID_KEYWORDS):
+
+    # 3. Только аксессуар (когда в заголовке нет самого устройства)
+    sig = extract_model_signature(title)
+    if sig is None:
+        for w in ACCESSORY_ONLY_WORDS:
+            if w in title_l and not any(k in title_l for k in LIQUID_KEYWORDS):
+                return False, "похоже на аксессуар «%s» без самого устройства" % w
+
+    # 4. Нерелевантный мусор — по ключевику или всегда
+    for w in _NON_DEVICE_KEYWORDS:
+        if w in title_l:
+            return False, "нерелевантный товар «%s»" % w
+
+    # 5. Жёсткий liquid-фильтр, если включён
+    if USE_LIQUID_PREFILTER and not any(k in title_l for k in LIQUID_KEYWORDS):
         return False, "нет ликвидных ключевых слов в названии"
+
     return True, ""
 
 
 # ----------------------------- GEMINI -----------------------------
-PROMPT = """Ты — опытный чешский реселлер электроники и гаджетов с многолетним опытом на Bazoš.cz и Aukro.cz.
-Проанализируй объявление. Определи ТОЧНУЮ модель товара из текста, оцени его ликвидность в Чехии
-(легко ли быстро перепродать), проверь на скрытые дефекты и чешский сленг.
+PROMPT = """Ты — опытный чешский реселлер электроники и гаджетов с многолетним опытом на Bazoš.cz,
+Aukro.cz и Sbazar.cz. Сейчас 2026 год, оценивай актуальные цены и поколения техники за 2026 год.
 
-Интересны ЛЮБЫЕ рабочие девайсы с хорошей ценой: дроны (DJI, Avata, Mini), умные очки (Ray-Ban Meta),
-VR-шлемы (Meta Quest, Oculus), консоли (PlayStation 5, Xbox, Switch, Steam Deck), умные часы
-(Apple Watch, Garmin), наушники (AirPods, Sony, Bose), проекторы, экшн-камеры (GoPro, Insta360),
-фото/видеотехника, ноутбуки (MacBook), планшеты (iPad), редкая/свежая электроника.
+Задача: определить, является ли лот СУПЕРВЫГОДНЫМ для перепродажи или для покупки себе
+с огромной скидкой. Присылаем только «жир» — обычные хорошие цены НЕ интересны.
 
 Объявление:
 Площадка и тип продажи: {sale_info}
@@ -1144,57 +1207,54 @@ VR-шлемы (Meta Quest, Oculus), консоли (PlayStation 5, Xbox, Switch,
 ФАКТИЧЕСКАЯ СТАТИСТИКА ЦЕН BAZOŠ (по такой же модели, если есть):
 {bazos_stats}
 
-!!! ГЛАВНОЕ ПРАВИЛО ПО ЦЕНЕ !!!
-НИЗКАЯ ЦЕНА — ЭТО НЕ СКАМ, А ВЫГОДНАЯ СДЕЛКА (срочная продажа).
-Если товар стоит в 1.5–2 раза дешевле обычного рынка этой модели и в тексте НЕТ явных
-признаков мошенничества — это отличная находка: deal_score 8-10, should_notify=true.
-
-СКАМ — только при РЕАЛЬНЫХ признаках мошенничества в тексте:
-1) Продавец просит писать ТОЛЬКО на e-mail / WhatsApp / Viber, просит НЕ звонить
-   («nevolat, pište na email…», «tel. nefunguje, kontaktujte mailem»).
-2) Требует предоплату наперёд (перевод на счёт, оплата доставки до получения).
-3) Отказывается от личной встречи, только пересылка («pouze zásilkovna, osobní předání není možné»,
-   «jsem v zahraničí, pošlu kurýrem»).
-4) Явно несуществующая модель или несоответствие описания и фото.
-5) Шаблонный перекупский текст без деталей о состоянии.
-При ЛЮБОМ таком признаке — deal_score <= 3, should_notify=false,
-summary_ru начинается с «⚠️ Возможен скам».
-
-Опечатки в характеристиках («512 kB» вместо «512 GB») — НЕ скам, просто упомяни в summary_ru.
-
 ОЦЕНКА РЫНКА (estimated_market_used_czk):
-- Если дана точная статистика Bazoš (n >= 3): ориентируйся на медиану и реальный диапазон этой модели.
-  НЕ подмешивай цены других моделей.
-- Если точной статистики нет — оценивай осторожно по общим знаниям рынка.
-- Для аукциона цена — текущая ставка, итог может вырасти.
+- Сравнивай с РЕАЛЬНОЙ минимальной/средней ценой Б/У на Bazoš/Aukro/Sbazar в Чехии,
+  а НЕ с ценой нового товара в магазине.
+- Если дана точная статистика Bazoš (n >= 3) — ориентируйся в первую очередь на её медиану
+  и нижнюю часть диапазона этой конкретной модели. НЕ подмешивай другие модели.
+- Если точной статистики нет — оценивай осторожно по общим знаниям рынка б/у.
+- Для аукциона цена — текущая ставка, финальная может вырасти.
+- Версии только с eSIM (США) и батарея < 85% оценивай на 15–20% дешевле.
 
-deal_score (1-10), считай скидку от б/у рынка:
+deal_score (1–10), скидка от рынка б/у:
 - <20% — 1..4;
 - 20–35% — 5..7;
 - 36–44% — 8;
-- 45–50%+ — 9;
-- 50%+ без скама — 10.
+- 45–55% — 9;
+- 55%+ без скама — 10.
 
-should_notify (true/false) — главный флаг для отправки в Telegram:
-- TRUE, если:
-  * товар рабочий / не заблокирован (is_broken=false) И
-  * цена заметно ниже рынка (скидка от ~15%) ИЛИ это редкий/свежий девайс с хорошей выгодой,
-    даже если deal_score == 7;
-  * устройство ликвидное (is_liquid=true).
-- FALSE только для:
-  * битого хлама («na díly», «nefunguje», «prasklý displej» без выгоды на ремонт),
-  * подделок/реплик,
-  * пустых коробок и аксессуаров без самого устройства,
-  * скама,
-  * цен без выгоды (цена ~рыночная или выше).
+should_notify (true/false) — главный флаг:
+TRUE ТОЛЬКО если ВСЕ условия:
+  * товар рабочий, не заблокирован (is_broken=false),
+  * ликвидный (is_liquid=true),
+  * цена минимум на 30% ниже рынка (deal_score >= 9),
+  * реальная выгода >= 1500 Kč.
 
-ЛИКВИДНОСТЬ (is_liquid):
-- true для: консолей, дронов, умных очков, VR, техники Apple, часов Garmin/Apple, наушников,
-  экшн-камер, проекторов, свежих ноутбуков/планшетов, популярных видеокарт.
-- false для нишевого/устаревшего/бытовой техники/крупногабарита.
+FALSE во всех остальных случаях, в том числе:
+  * обычная «хорошая» цена 5-20% ниже рынка,
+  * битый хлам / «na díly»,
+  * подделки и реплики,
+  * пустые коробки и аксессуары без устройства,
+  * скам.
 
-КРУПНАЯ ТЕХНИКА (стиралки, холодильники, посудомойки, плиты, ТВ от 43") —
-"is_target_item": false, "is_liquid": false, "should_notify": false.
+СКАМ — should_notify=false и deal_score <= 3, summary_ru начинается с «⚠️ Возможен скам»:
+  * просит писать только на e-mail/WhatsApp/Viber, просит не звонить;
+  * требует предоплату / оплату доставки наперёд;
+  * отказ от личной встречи, только пересылка;
+  * аномально низкая цена (в 2-3 раза ниже рынка) за топовую технику
+    ПРИ условии «только предоплата/почта»;
+  * противоречия между названием/описанием/характеристиками;
+  * мутный машинно-переведённый текст без деталей.
+
+Опечатки («512 kB» вместо «512 GB») — НЕ скам, просто упомяни в summary_ru.
+
+is_liquid=true для: консолей (PS5, Xbox, Switch OLED, Steam Deck), дронов DJI (Avata, Mini, Air, Mavic),
+умных очков (Ray-Ban Meta), VR (Meta Quest, Oculus), техники Apple (iPhone, MacBook M-серии, iPad Pro/Air,
+Apple Watch, AirPods Pro/Max), часов Garmin, экшн-камер (GoPro, Insta360), проекторов, популярных
+фото/видеокамер и объективов (Sony, Canon), мощных игровых ноутбуков и видеокарт RTX/Radeon.
+
+is_liquid=false для нишевого/устаревшего/бытовой техники/крупногабарита (стиралки, холодильники,
+посудомойки, плиты, ТВ от 43"). Для крупной техники is_target_item=false.
 
 Верни СТРОГО JSON без пояснений и без markdown:
 {{"is_target_item": bool, "is_broken": bool, "is_liquid": bool,
@@ -1214,82 +1274,14 @@ def sale_info(ad):
     return "Bazoš (обычное объявление)"
 
 
-# --------- ДИНАМИЧЕСКОЕ ОПРЕДЕЛЕНИЕ ДОСТУПНЫХ МОДЕЛЕЙ ----------
-def _model_is_allowed(name):
-    if name in GEMINI_MODEL_BLACKLIST:
+def _model_is_usable(model):
+    if model in GEMINI_MODEL_BLACKLIST:
         return False
-    if not any(name.startswith(p) for p in GEMINI_MODEL_PREFIXES):
-        return False
-    low = name.lower()
-    for bad in GEMINI_MODEL_EXCLUDE_SUBSTRINGS:
+    low = model.lower()
+    for bad in ("tts", "transcribe", "live", "embedding", "imagen", "veo", "image", "audio", "computer"):
         if bad in low:
             return False
     return True
-
-
-def _fetch_available_models():
-    try:
-        r = requests.get(GEMINI_LIST_URL, params={"key": GEMINI_API_KEY}, timeout=20)
-    except Exception as e:
-        log("  ⚠ не удалось получить список моделей (%s)" % type(e).__name__)
-        return []
-    if r.status_code != 200:
-        log("  ⚠ models.list вернул HTTP %s" % r.status_code)
-        return []
-    try:
-        data = r.json()
-    except Exception:
-        log("  ⚠ models.list вернул не-JSON")
-        return []
-    names = []
-    for m in data.get("models", []):
-        name = m.get("name") or ""
-        if name.startswith("models/"):
-            name = name[len("models/"):]
-        if not name:
-            continue
-        methods = m.get("supportedGenerationMethods") or m.get("supportedActions") or []
-        if methods and "generateContent" not in methods:
-            continue
-        if not _model_is_allowed(name):
-            continue
-        names.append(name)
-    return names
-
-
-def _rank_models(names):
-    order = []
-    if GEMINI_MODEL_PREFERRED in names:
-        order.append(GEMINI_MODEL_PREFERRED)
-
-    def version_key(n):
-        m = re.search(r"(\d+)\.(\d+)", n)
-        if not m:
-            return (0, 0)
-        return (int(m.group(1)), int(m.group(2)))
-
-    rest = sorted([n for n in names if n not in order], key=version_key, reverse=True)
-    order.extend(rest)
-    return order
-
-
-def _init_model_order():
-    global _MODEL_LIST_CACHE, _MODEL_ORDER
-    if _MODEL_ORDER is not None:
-        return _MODEL_ORDER
-    names = _fetch_available_models()
-    _MODEL_LIST_CACHE = names
-    if names:
-        order = _rank_models(names)
-        if order:
-            _MODEL_ORDER = order
-            log("  доступные модели generateContent: %s" % ", ".join(_MODEL_ORDER[:8]) +
-                (" ..." if len(_MODEL_ORDER) > 8 else ""))
-            return _MODEL_ORDER
-        log("  ⚠ в models.list нет подходящих gemini-* моделей с generateContent")
-    _MODEL_ORDER = [GEMINI_MODEL_PREFERRED]
-    log("  ⚠ использую только %s (список моделей недоступен)" % GEMINI_MODEL_PREFERRED)
-    return _MODEL_ORDER
 
 
 def _is_model_in_cooldown(model):
@@ -1304,25 +1296,41 @@ def _set_model_cooldown(model, seconds):
 def _blacklist_model(model):
     if model not in GEMINI_MODEL_BLACKLIST:
         GEMINI_MODEL_BLACKLIST.add(model)
-        log("  ✗ модель %s добавлена в блэклист (HTTP 404/403)" % model)
-    global _MODEL_ORDER
-    if _MODEL_ORDER:
-        _MODEL_ORDER = [m for m in _MODEL_ORDER if m != model]
+        log("  ✗ модель %s добавлена в блэклист" % model)
 
 
-def _pick_escalation_model():
-    global _ESCALATION_MODEL
-    if _ESCALATION_MODEL is not None:
-        return _ESCALATION_MODEL
-    order = _init_model_order()
-    for m in order:
-        if m != GEMINI_MODEL_PREFERRED and not _is_model_in_cooldown(m):
-            _ESCALATION_MODEL = m
-            log("  старшая модель для перепроверки: %s" % m)
-            return m
-    _ESCALATION_MODEL = GEMINI_MODEL_PREFERRED
-    log("  старшая модель для перепроверки: %s (других нет)" % _ESCALATION_MODEL)
-    return _ESCALATION_MODEL
+def _safe_json_load(text):
+    """Страхует парсинг JSON от markdown-обёрток и кривых \\uXXXX/экранирований."""
+    if not text:
+        raise ValueError("пустой ответ")
+    t = text.strip()
+    # убрать ```json ... ``` и ``` ... ```
+    t = re.sub(r"^```(?:json|JSON)?\s*", "", t)
+    t = re.sub(r"\s*```$", "", t)
+    t = t.strip()
+    # вытащить первую JSON-скобку и до парной закрывающей
+    if not (t.startswith("{") or t.startswith("[")):
+        m = re.search(r"[\{\[]", t)
+        if m:
+            t = t[m.start():]
+    try:
+        return json.loads(t)
+    except Exception:
+        pass
+    # попытка починить кривые экранирования
+    try:
+        fixed = t.replace("\\u", "\\u").replace("\u0000", "")
+        return json.loads(fixed)
+    except Exception:
+        pass
+    # последняя попытка: вырезать максимально похожий на JSON блок
+    try:
+        m = re.search(r"\{.*\}", t, re.S)
+        if m:
+            return json.loads(m.group(0))
+    except Exception:
+        pass
+    raise ValueError("не удалось разобрать JSON")
 
 
 def _post_gemini(model, prompt):
@@ -1335,56 +1343,58 @@ def _post_gemini(model, prompt):
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json"},
     }
+    check_time_budget("gemini")
     try:
-        r = requests.post(url, json=payload, timeout=25,
+        r = requests.post(url, json=payload, timeout=GEMINI_TIMEOUT,
                           headers={"Content-Type": "application/json", "x-goog-api-key": GEMINI_API_KEY})
     except requests.exceptions.Timeout:
-        log("  модель %s недоступна (таймаут 25 с), cooldown 60 с" % model)
-        _set_model_cooldown(model, 60)
+        log("  модель %s: таймаут %dс" % (model, GEMINI_TIMEOUT))
+        _set_model_cooldown(model, GEMINI_COOLDOWN_SEC)
         return None, None
     except Exception as e:
-        log("  модель %s недоступна (%s)" % (model, type(e).__name__))
-        _set_model_cooldown(model, 30)
+        log("  модель %s: ошибка %s" % (model, type(e).__name__))
+        _set_model_cooldown(model, GEMINI_COOLDOWN_SEC)
         return None, None
 
     if r.status_code == 200:
         try:
             text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-            text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M).strip()
-            data = json.loads(text)
+            data = _safe_json_load(text)
             if isinstance(data, list) and data:
                 data = data[0]
             if not isinstance(data, dict):
                 raise ValueError("ответ не JSON-объект")
             return data, 200
         except Exception as e:
-            log("  модель %s вернула неверный ответ (%s)" % (model, e))
+            log("  модель %s вернула кривой ответ: %s" % (model, e))
             return None, 200
 
     if r.status_code in (404, 403):
         _blacklist_model(model)
         return None, r.status_code
     if r.status_code in (429, 503, 500, 502, 504):
-        log("  модель %s недоступна (HTTP %s), cooldown 60 с" % (model, r.status_code))
-        _set_model_cooldown(model, 60)
+        log("  модель %s: HTTP %s, cooldown %dс" % (model, r.status_code, GEMINI_COOLDOWN_SEC))
+        _set_model_cooldown(model, GEMINI_COOLDOWN_SEC)
         return None, r.status_code
-    log("  модель %s недоступна (HTTP %s)" % (model, r.status_code))
-    _set_model_cooldown(model, 30)
+    log("  модель %s: HTTP %s" % (model, r.status_code))
+    _set_model_cooldown(model, GEMINI_COOLDOWN_SEC)
     return None, r.status_code
 
 
 def _call_with_fallback(prompt, skip_model=None):
-    order = _init_model_order()
-    for model in order:
+    for model in GEMINI_MODELS:
         if skip_model and model == skip_model:
+            continue
+        if not _model_is_usable(model):
             continue
         if _is_model_in_cooldown(model):
             continue
         data, status = _post_gemini(model, prompt)
         if isinstance(data, dict):
             return data, model
+        # при ошибках — пауза максимум 2-3 сек и идём дальше
         if status in (429, 503, 500, 502, 504, None):
-            time.sleep(random.uniform(1.0, 2.0))
+            pause_medium()
     return None, None
 
 
@@ -1406,8 +1416,7 @@ def _normalize_gemini(g):
     g["deal_score"] = score
     g["summary_ru"] = summary
     if "should_notify" not in g:
-        # если модель не вернула поле — выводим из score
-        g["should_notify"] = (score >= ESCALATE_SCORE)
+        g["should_notify"] = False
     else:
         g["should_notify"] = bool(g.get("should_notify"))
     return g
@@ -1417,45 +1426,20 @@ def ask_gemini(ad, desc, bazos_stats_text=""):
     prompt = PROMPT.format(title=ad["title"], price=ad["price"], city=ad["city"] or "?",
                            desc=desc or "(пусто)", sale_info=sale_info(ad),
                            bazos_stats=bazos_stats_text or "нет")
-
     g, used = _call_with_fallback(prompt)
     if not isinstance(g, dict):
-        log("  ✗ ни одна модель не ответила (после перебора всех доступных)")
+        log("  ✗ ни одна модель не ответила")
         return None
     g = _normalize_gemini(g)
     log("  ответила модель: %s (deal_score=%s, should_notify=%s)" % (
         used, g.get("deal_score"), g.get("should_notify")))
-
-    try:
-        score = int(g.get("deal_score") or 0)
-    except (TypeError, ValueError):
-        score = 0
-    notify = bool(g.get("should_notify"))
-    if score >= ESCALATE_SCORE or notify:
-        smart = _pick_escalation_model()
-        if smart == used:
-            return g
-        log("  ⤴ deal_score=%d, should_notify=%s — контрольная перепроверка моделью %s" % (
-            score, notify, smart))
-        g2, status = _post_gemini(smart, prompt)
-        if isinstance(g2, dict):
-            g2 = _normalize_gemini(g2)
-            log("  подтверждение %s: deal_score=%s, should_notify=%s" % (
-                smart, g2.get("deal_score"), g2.get("should_notify")))
-            return g2
-        log("  старшая модель не ответила (HTTP %s), ищу следующую" % status)
-        g3, alt = _call_with_fallback(prompt, skip_model=used)
-        if isinstance(g3, dict):
-            g3 = _normalize_gemini(g3)
-            log("  подтверждение альтернативой %s: deal_score=%s, should_notify=%s" % (
-                alt, g3.get("deal_score"), g3.get("should_notify")))
-            return g3
-        log("  ни одна модель для перепроверки не ответила — оставляю вердикт %s" % used)
     return g
 
 
 # ------------------------------ ПРОВЕРКА СДЕЛКИ ------------------------------
 def check_deal_criteria(ad, g, bazos_stats=None):
+    """Жёсткие условия отправки в Telegram:
+    should_notify == True, deal_score >= 9, скидка >= 30%, выгода >= 1500 Kč."""
     try:
         market = int(g.get("estimated_market_used_czk") or 0)
         score = int(g.get("deal_score") or 0)
@@ -1472,39 +1456,40 @@ def check_deal_criteria(ad, g, bazos_stats=None):
         return False, "is_target_item=false"
     if g.get("is_liquid") is not True:
         return False, "is_liquid=false"
-    if not should_notify and score < TELEGRAM_MIN_DEAL_SCORE:
-        return False, "should_notify=false и deal_score=%d < %d" % (score, TELEGRAM_MIN_DEAL_SCORE)
+    if g.get("is_broken") is True:
+        return False, "is_broken=true"
+    if not should_notify:
+        return False, "should_notify=false"
+    if score < TELEGRAM_MIN_DEAL_SCORE:
+        return False, "deal_score=%d < %d" % (score, TELEGRAM_MIN_DEAL_SCORE)
 
     price = ad["price"]
     if market <= 0:
         return False, "market <= 0"
 
+    max_allowed_price = int(market * (1 - TELEGRAM_MIN_DISCOUNT_RATIO))
+    if price > max_allowed_price:
+        return False, "цена %d > рынок*0.70 (%d), скидка < %d%%" % (
+            price, max_allowed_price, int(TELEGRAM_MIN_DISCOUNT_RATIO * 100))
+
     profit = market - price
-    discount = (profit / market) if market > 0 else 0.0
-
-    if g.get("is_broken") is True:
-        repair_words = ("ремонт", "под ремонт", "перекрывает", "repair", "oprava")
-        if not any(w in summary.lower() for w in repair_words):
-            return False, "is_broken=true без явного указания «под ремонт / перекрывает ремонт»"
-
-    if profit < TELEGRAM_MIN_PROFIT_CZK and discount < TELEGRAM_MIN_DISCOUNT_RATIO:
-        return False, "выгода %d Kč < %d Kč и скидка %d%% < %d%%" % (
-            profit, TELEGRAM_MIN_PROFIT_CZK, round(discount * 100), round(TELEGRAM_MIN_DISCOUNT_RATIO * 100))
+    if profit < TELEGRAM_MIN_PROFIT_CZK:
+        return False, "выгода %d Kč < %d Kč" % (profit, TELEGRAM_MIN_PROFIT_CZK)
 
     if bazos_stats and market > bazos_stats["max"] * 1.25:
         adjusted_market = int((market + bazos_stats["median"]) / 2)
         if adjusted_market - price < TELEGRAM_MIN_PROFIT_CZK:
-            return False, "рынок завышен (market=%d > Bazoš max=%d), скорректированная выгода %d Kč < %d Kč" % (
-                market, bazos_stats["max"], adjusted_market - price, TELEGRAM_MIN_PROFIT_CZK)
+            return False, "рынок завышен (market=%d > Bazoš max=%d)" % (market, bazos_stats["max"])
 
     return True, ""
 
 
 # ---------------------------- TELEGRAM ----------------------------
 def tg_api(method, data):
+    check_time_budget("telegram")
     url = "https://api.telegram.org/bot%s/%s" % (TELEGRAM_BOT_TOKEN, method)
     try:
-        r = requests.post(url, data=data, timeout=30)
+        r = requests.post(url, data=data, timeout=REQUEST_TIMEOUT)
         if r.status_code != 200:
             log("Telegram %s: HTTP %s %s" % (method, r.status_code, r.text[:200]))
             if r.status_code == 401:
@@ -1512,7 +1497,7 @@ def tg_api(method, data):
             return False
         return True
     except Exception as e:
-        log("Telegram %s: ошибка сети (%s)" % (method, e))
+        log("Telegram %s: ошибка сети (%s)" % (method, type(e).__name__))
         return False
 
 
@@ -1535,10 +1520,10 @@ def tg_deal(ad, g, photo, bazos_stats=None):
     market = int(g["estimated_market_used_czk"])
     saving = market - ad["price"]
     if bazos_stats:
-        extra = "\n📈 Bazoš статистика: %d лотов, медиана %d Kč (диапазон %d–%d Kč)" % (
+        extra = "\n📈 Bazoš: %d лотов, медиана %d Kč (диапазон %d–%d Kč)" % (
             bazos_stats["n"], bazos_stats["median"], bazos_stats["min"], bazos_stats["max"])
     else:
-        extra = "\n📈 Bazoš: точной статистики по этой модели недостаточно (n < 3)"
+        extra = "\n📈 Bazoš: точной статистики по модели мало (n < 3)"
     text = ("%s\n\n💰 Цена: %s Kč\n📊 Рынок (б/у): ~%s Kč\n💸 Экономия: ~%s Kč (%d%%)\n"
             "⭐ Оценка: %s/10\n📍 %s%s\n\n%s\n\n🔗 %s") % (
         tg_header(ad), ad["price"], market, saving, round(saving * 100 / market) if market else 0,
@@ -1548,27 +1533,22 @@ def tg_deal(ad, g, photo, bazos_stats=None):
                                   "caption": text[:1000]})
         if ok:
             return True
-        log("sendPhoto не удался, отправляю текстом")
     return tg_text(text)
 
 
 # ------------------------------ ЛОГИКА ----------------------------
 def evaluate(conn, ad, sb=None, prices_data=None):
     src = ad.get("source", "bazos")
-    log("  → открываю лот: %s (%s Kč)" % (ad["title"][:60], ad["price"]))
+    log("  → лот: %s (%s Kč)" % (ad["title"][:60], ad["price"]))
     html = ""
     try:
         r = fetch_aukro_html(ad["url"], sb) if src == "aukro" else fetch(ad["url"])
         if r.status_code == 200:
             html = r.text
-        else:
-            log("  ✗ лот вернул HTTP %s" % r.status_code)
     except RateLimited:
         raise
     except Exception as e:
-        log("  ✗ не удалось открыть лот: %s" % e)
-    if not html and src != "aukro":
-        return False
+        log("  ✗ не открыть лот: %s" % type(e).__name__)
 
     photo = ad.get("photo")
     desc = ""
@@ -1580,40 +1560,41 @@ def evaluate(conn, ad, sb=None, prices_data=None):
         photo = photo or p
     if not desc:
         desc = ad.get("snippet", "")
-    if not desc and src == "aukro":
-        desc = "(описание недоступно — оценивай осторожно)"
+
+    # Жёсткий предфильтр по описанию из детальной страницы тоже
+    ok, reason = hard_prefilter({"title": ad["title"], "snippet": desc, "price": ad["price"]})
+    if not ok:
+        log("  × жёсткий предфильтр на детали: %s" % reason)
+        fp = make_fingerprint(ad, desc=desc or ad.get("snippet", ""))
+        db_mark(conn, ad["id"], fingerprint=fp)
+        return True
 
     bazos_stats = None
     if isinstance(prices_data, dict) and prices_data:
         stats, key, _ = lookup_price_stats(ad["title"], prices_data)
         if stats:
             bazos_stats = stats
-            log("  📈 точная статистика Bazoš: %s (%d лотов, медиана %d Kč)" % (
-                key, stats["n"], stats["median"]))
-        else:
-            log("  📈 точной статистики Bazoš недостаточно (n < 3) — оцениваем по рынку")
+            log("  📈 Bazoš: %s (%d лотов, медиана %d Kč)" % (key, stats["n"], stats["median"]))
 
     stats_text = format_stats_for_prompt(bazos_stats) if bazos_stats else ""
     g = ask_gemini(ad, desc, stats_text)
     if not isinstance(g, dict):
-        log("  ✗ Gemini не дал ответ, лот будет проверен позже")
+        log("  ✗ Gemini не дал ответ")
         return False
-    log("  Gemini: %s" % json.dumps(g, ensure_ascii=False))
 
     fp = make_fingerprint(ad, desc=desc or ad.get("snippet", ""))
 
     ok, reason = check_deal_criteria(ad, g, bazos_stats)
     if ok:
         if db_fingerprint_seen(conn, fp):
-            log("  ⊘ пропускаю дубль (уже отправлялось ранее), записываю новый id в базу")
+            log("  ⊘ дубль (уже отправлялось ранее), записываю id")
             db_mark(conn, ad["id"], fingerprint=fp)
             return True
-        log("  ✅ ВЫГОДНАЯ НАХОДКА — отправляю в Telegram")
+        log("  ✅ СУПЕРВЫГОДА — отправляю в Telegram")
         sent = tg_deal(ad, g, photo, bazos_stats)
         if sent:
             db_mark(conn, ad["id"], fingerprint=fp)
         else:
-            log("  ⚠ Telegram не принял сообщение — помечаю id, fingerprint не пишу")
             db_mark(conn, ad["id"], fingerprint=None)
     else:
         log("  — пропускаю (%s)" % reason)
@@ -1623,69 +1604,76 @@ def evaluate(conn, ad, sb=None, prices_data=None):
 
 def _is_phone_ad(ad):
     t = (ad.get("title") or "").lower()
-    return ("iphone" in t) or ("samsung galaxy" in t) or ("xiaomi" in t) or ("pixel" in t)
+    return any(k in t for k in ("iphone", "samsung galaxy", "xiaomi", "pixel"))
 
 
 def handle_new_ads(conn, new_ads, first_run, counter, sb=None, prices_data=None, phone_state=None):
     if phone_state is None:
         phone_state = {"count": 0}
     for ad in new_ads:
-        ok, reason = passes_prefilter(ad)
+        try:
+            check_time_budget("handle_ads")
+        except TimeBudgetExceeded as e:
+            log("⏱ %s — прекращаю обработку текущей пачки" % e)
+            return
+
+        ok, reason = hard_prefilter(ad)
         if not ok:
             log("  × %s: %s" % (ad["title"][:50], reason))
             fp = make_fingerprint(ad, desc=ad.get("snippet", ""))
             db_mark(conn, ad["id"], fingerprint=fp)
             continue
 
-        if phone_state["count"] >= MAX_PHONE_ITEMS_PER_RUN and _is_phone_ad(ad):
-            log("  ⊘ лимит телефонов за прогон (%d) достигнут — откладываю: %s" % (
-                MAX_PHONE_ITEMS_PER_RUN, ad["title"][:50]))
+        if phone_state["count"] >= TELEGRAM_MAX_PHONE_ITEMS_PER_RUN and _is_phone_ad(ad):
+            log("  ⊘ лимит телефонов (%d) достигнут: %s" % (
+                TELEGRAM_MAX_PHONE_ITEMS_PER_RUN, ad["title"][:50]))
+            fp = make_fingerprint(ad, desc=ad.get("snippet", ""))
+            db_mark(conn, ad["id"], fingerprint=fp)
             continue
 
         if first_run:
             if counter[0] > 0:
                 counter[0] -= 1
-                log("  [первый запуск] тестовая проверка через Gemini")
-                if evaluate(conn, ad, sb, prices_data):
-                    if _is_phone_ad(ad):
-                        phone_state["count"] += 1
+                log("  [первый запуск] тестовая проверка")
+                if evaluate(conn, ad, sb, prices_data) and _is_phone_ad(ad):
+                    phone_state["count"] += 1
             else:
                 fp = make_fingerprint(ad, desc=ad.get("snippet", ""))
                 db_mark(conn, ad["id"], fingerprint=fp)
             continue
 
-        if evaluate(conn, ad, sb, prices_data):
-            if _is_phone_ad(ad):
-                phone_state["count"] += 1
+        if evaluate(conn, ad, sb, prices_data) and _is_phone_ad(ad):
+            phone_state["count"] += 1
 
 
 def run_cycle_bazos(conn, first_run, prices_data, phone_state):
     counter = [FIRST_RUN_TEST_COUNT if first_run else 0]
 
-    # 1) категории Bazoš
     for cat in CATEGORY_URLS:
-        log("Bazoš категория: %s" % cat)
+        try:
+            check_time_budget("bazos_cat")
+        except TimeBudgetExceeded as e:
+            log("⏱ %s — Bazoš категории прекращены" % e)
+            return
+        log("Bazoš: %s" % cat)
         try:
             r = fetch(cat)
             if r.status_code != 200:
-                log("  ⚠ HTTP %s, размер HTML: %d байт" % (r.status_code, len(r.text)))
                 continue
             ads, total, tops = parse_category(r.text, cat)
             if total == 0:
-                log("  ⚠ лотов: 0 (HTML %d байт)" % len(r.text))
                 continue
         except RateLimited:
             raise
         except Exception as e:
-            log("  ✗ ошибка загрузки категории: %s" % e)
+            log("  ✗ %s" % type(e).__name__)
             continue
 
         if tops == total:
-            log("  все %d карточек с TOP — ищу страницу с обычными объявлениями" % total)
             try:
-                for offset in range(40, 401, 40):
+                for offset in range(40, 121, 40):
                     page_url = "%s%d/" % (cat, offset)
-                    rp = fetch(page_url, delay=(0.8, 0.8))
+                    rp = fetch(page_url, delay=(0.4, 0.8))
                     if rp.status_code != 200:
                         break
                     ads_p, total_p, tops_p = parse_category(rp.text, cat)
@@ -1694,14 +1682,13 @@ def run_cycle_bazos(conn, first_run, prices_data, phone_state):
                     if total_p - tops_p > 0:
                         have = set(a["id"] for a in ads)
                         ads += [a for a in ads_p if a["id"] not in have]
-                        total += total_p
                         break
             except RateLimited:
                 raise
-            except Exception as e:
-                log("  ✗ ошибка листания: %s" % e)
+            except Exception:
+                pass
 
-        log("  Bazoš [%s] карточек: %d, с ценой: %d" % (cat, total, len(ads)))
+        log("  Bazoš [%s]: %d карточек с ценой" % (cat, len(ads)))
         before = len(prices_data)
         for a in ads:
             remember_bazos_price(a, prices_data)
@@ -1713,24 +1700,24 @@ def run_cycle_bazos(conn, first_run, prices_data, phone_state):
         handle_new_ads(conn, new_ads, first_run, counter, prices_data=prices_data,
                        phone_state=phone_state)
 
-    # 2) поиск Bazoš по ключевым словам
     for kw in SEARCH_KEYWORDS:
-        query = quote_plus(kw)
-        url = BAZOS_SEARCH_URL.format(query=query)
+        try:
+            check_time_budget("bazos_search")
+        except TimeBudgetExceeded as e:
+            log("⏱ %s — поиск Bazoš прекращён" % e)
+            return
+        url = BAZOS_SEARCH_URL.format(query=quote_plus(kw))
         log("Bazoš поиск: %s" % kw)
         try:
             r = fetch(url)
             if r.status_code != 200:
-                log("  ⚠ HTTP %s на %s" % (r.status_code, url))
                 continue
             ads, total, tops = parse_category(r.text, "https://www.bazos.cz/")
             if total == 0:
-                log("  ⚠ лотов: 0")
                 continue
         except RateLimited:
             raise
-        except Exception as e:
-            log("  ✗ ошибка поиска Bazoš: %s" % e)
+        except Exception:
             continue
 
         ads = ads[:10]
@@ -1741,7 +1728,7 @@ def run_cycle_bazos(conn, first_run, prices_data, phone_state):
             save_prices(prices_data)
 
         new_ads = [a for a in ads if not db_is_seen(conn, a["id"])]
-        log("  Bazoš [%s] карточек: %d, новых: %d" % (kw, len(ads), len(new_ads)))
+        log("  Bazoš [%s]: %d карточек, новых: %d" % (kw, len(ads), len(new_ads)))
         handle_new_ads(conn, new_ads, first_run, counter, prices_data=prices_data,
                        phone_state=phone_state)
 
@@ -1752,97 +1739,119 @@ def run_cycle_aukro(conn, sb=None, prices_data=None, phone_state=None):
     aukro_first = not db_has_prefix(conn, "aukro_")
     counter = [FIRST_RUN_TEST_COUNT if aukro_first else 0]
     if aukro_first:
-        log("Aukro: первый запуск (2 тестовые проверки, остальное — в «просмотренные»)")
+        log("Aukro: первый запуск")
+
+    cf_errors = {"count": 0}
+
+    def cf_ok():
+        cf_errors["count"] = 0
+
+    def cf_fail():
+        cf_errors["count"] += 1
+        if cf_errors["count"] >= AUKRO_MAX_CONSECUTIVE_CF_ERRORS:
+            log("✗ Aukro: %d ошибок Cloudflare/HTTP подряд — прекращаю Aukro" % cf_errors["count"])
+            return True
+        return False
 
     def process_url(url, label, stream):
         try:
+            check_time_budget("aukro")
+        except TimeBudgetExceeded as e:
+            log("⏱ %s — Aukro прекращён" % e)
+            return True
+        try:
             r = fetch_aukro_html(url, sb)
+            if r.status_code in (403, 408):
+                if cf_fail():
+                    return True
+                return False
             if r.status_code != 200:
-                aukro_diag(r)
-                return
+                return False
             ads, stats = parse_aukro(r.text, stream)
         except RateLimited:
             raise
         except Exception as e:
-            log("  ✗ ошибка Aukro [%s]: %s" % (label, e))
-            return
-        if stats["total"] == 0:
-            aukro_diag(r)
-            return
+            log("  ✗ Aukro [%s]: %s" % (label, type(e).__name__))
+            if cf_fail():
+                return True
+            return False
+        cf_ok()
         new_ads = [a for a in ads if not db_is_seen(conn, a["id"])]
         log("[Aukro] найдено карточек: %d, новых: %d (%s)" % (len(ads), len(new_ads), label))
-        handle_new_ads(conn, new_ads, aukro_first, counter, sb, prices_data,
-                       phone_state=phone_state)
+        handle_new_ads(conn, new_ads, aukro_first, counter, sb, prices_data, phone_state)
+        return False
 
-    # 1) категории Aukro
     for cat in AUKRO_CATEGORY_URLS:
         for stream, suffix in AUKRO_STREAMS:
             url = cat.rstrip("/") + suffix
-            label = "%s / %s" % (cat, "Kup teď" if stream == "kupte" else "аукцион ≤%d мин" % AUKRO_AUCTION_MAX_MINUTES)
-            log("Aukro категория: %s" % label)
-            process_url(url, label, stream)
+            label = "%s / %s" % (cat, "Kup teď" if stream == "kupte" else "аукцион ≤%d" % AUKRO_AUCTION_MAX_MINUTES)
+            if process_url(url, label, stream):
+                return
 
-    # 2) поиск Aukro по ключевым словам (обе сортировки)
     for kw in SEARCH_KEYWORDS:
         query = quote_plus(kw)
         base = AUKRO_SEARCH_URL.format(query=query)
         for stream, suffix in AUKRO_STREAMS:
             url = base + "&" + suffix.lstrip("?")
-            label = "поиск «%s» / %s" % (kw, "Kup teď" if stream == "kupte" else "аукцион ≤%d мин" % AUKRO_AUCTION_MAX_MINUTES)
-            log("Aukro %s" % label)
-            process_url(url, label, stream)
+            label = "«%s» / %s" % (kw, "Kup teď" if stream == "kupte" else "аукцион ≤%d" % AUKRO_AUCTION_MAX_MINUTES)
+            if process_url(url, label, stream):
+                return
 
 
 def main():
-    log("Старт. База: %s, статистика цен: %s" % (DB_PATH, PRICES_PATH))
+    log("Старт (лимит %d с). База: %s, статистика: %s" % (
+        MAX_RUNTIME_SECONDS, DB_PATH, PRICES_PATH))
     if not GEMINI_API_KEY:
-        log("⚠ GEMINI_API_KEY пуст — запросы к Gemini вернут 401/403")
+        log("⚠ GEMINI_API_KEY пуст")
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        log("⚠ TELEGRAM_BOT_TOKEN или TELEGRAM_CHAT_ID не заданы — уведомления не будут отправлены")
+        log("⚠ TELEGRAM_BOT_TOKEN/CHAT_ID не заданы")
 
     prices_data = load_prices()
-    log("Статистика цен загружена: %d ключей" % len(prices_data))
-
-    _init_model_order()
+    log("Статистика цен: %d ключей" % len(prices_data))
 
     conn = db_connect()
     first_run = db_count(conn) == 0
     if first_run:
-        log("База пуста: первый запуск (2 тестовые проверки, остальное — в «просмотренные»)")
+        log("База пуста: первый запуск")
 
     phone_state = {"count": 0}
 
     try:
         run_cycle_bazos(conn, first_run, prices_data, phone_state)
+    except TimeBudgetExceeded as e:
+        log("⏱ %s — завершаю Bazoš" % e)
     except RateLimited as e:
-        log("⚠ 429 Too Many Requests на Bazoš (%s) — завершаю проход Bazoš" % e)
+        log("⚠ 429 на Bazoš (%s)" % e)
     except Exception as e:
-        log("⚠ Неожиданная ошибка прохода Bazoš: %s" % e)
+        log("⚠ ошибка Bazoš: %s" % e)
 
     if AUKRO_ENABLED:
-        browser_started = False
         try:
+            check_time_budget("aukro_start")
+            browser_started = False
             if SB is not None:
-                with SB(uc=True, xvfb=True) as sb:
-                    browser_started = True
-                    run_cycle_aukro(conn, sb, prices_data, phone_state)
-            else:
-                log("SeleniumBase не установлен — Aukro через requests (Cloudflare может блокировать)")
-                run_cycle_aukro(conn, None, prices_data, phone_state)
-        except RateLimited as e:
-            log("⚠ 429 Too Many Requests на Aukro (%s)" % e)
-        except Exception as e:
-            log("⚠ Ошибка прохода Aukro: %s" % e)
-            if SB is not None and not browser_started:
-                log("  браузер не запустился — пробую Aukro через requests")
                 try:
-                    run_cycle_aukro(conn, None, prices_data, phone_state)
-                except Exception as e2:
-                    log("⚠ Ошибка прохода Aukro (requests): %s" % e2)
+                    with SB(uc=True, xvfb=True) as sb:
+                        browser_started = True
+                        run_cycle_aukro(conn, sb, prices_data, phone_state)
+                except Exception as e:
+                    log("⚠ ошибка Aukro (браузер): %s" % e)
+                    if not browser_started:
+                        run_cycle_aukro(conn, None, prices_data, phone_state)
+            else:
+                log("SeleniumBase нет — Aukro через requests")
+                run_cycle_aukro(conn, None, prices_data, phone_state)
+        except TimeBudgetExceeded as e:
+            log("⏱ %s — Aukro не запускаю" % e)
+        except RateLimited as e:
+            log("⚠ 429 на Aukro (%s)" % e)
+        except Exception as e:
+            log("⚠ ошибка Aukro: %s" % e)
 
     save_prices(prices_data)
     conn.close()
-    log("Проход завершён. Ключей статистики цен: %d" % len(prices_data))
+    log("Проход завершён за %d с. Ключей статистики: %d" % (
+        int(time.time() - RUN_START_TS), len(prices_data)))
 
 
 if __name__ == "__main__":
