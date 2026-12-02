@@ -55,7 +55,7 @@ SBAZAR_CATEGORY_IDS = [
 SBAZAR_CATEGORY_LIMIT = 20
 SBAZAR_SEARCH_LIMIT = 10
 SBAZAR_DELAY = (0.5, 1.0)
-SBAZAR_MAX_CONSECUTIVE_ERRORS = 2     # 2 запроса подряд без валидного списка — прерываем Sbazar
+SBAZAR_MAX_CONSECUTIVE_ERRORS = 2
 SBAZAR_ERR = [0]
 
 MIN_PRICE_CZK = 1500
@@ -86,25 +86,43 @@ ACCESSORY_BUNDLE_PHRASES = [
     "s krabicí", "s krabici",
 ]
 
+# Железные маркеры мошенничества в тексте (применяются вместе с «аномально низкой ценой»)
+SCAM_CONTACT_PHRASES = [
+    "nevolat", "nevolat!", "nevolat.",
+    "jen email", "jen e-mail", "pouze email", "pouze e-mail",
+    "pouze na mail", "jen mail", "pište na mail", "pisete na mail",
+    "pište na email", "pisete na email",
+    "jen sms", "pouze sms",
+    "whatsapp", "viber",
+]
+SCAM_COPY_WORDS = ["replika", "1:1", "klon", "aaa", "fake", "napodobenina", "kopie"]
+SCAM_PREPAY_PHRASES = [
+    "platba předem", "platba predem", "předplatba", "predplatba",
+    "zálohu předem", "zalohu predem", "zašlete peníze", "zaslete penize",
+    "pouze zásilkovna", "pouze zasilkovna", "pouze poštou", "pouze postou",
+    "osobní předání není možné", "osobni predani neni mozne",
+    "osobní odběr není možný", "osobni odber neni mozny",
+    "jsem v zahraničí", "jsem v zahranici", "pošlu kurýrem", "poslu kuryrem",
+]
+
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 
 # ЖЁСТКИЙ белый список лёгких flash-моделей (порядок = приоритет). Других моделей скрипт не использует.
 ALLOWED_GEMINI_MODELS = [
-    "gemini-3.5-flash-lite",          # 15 RPM / 500 RPD
-    "gemini-3.1-flash-lite",          # 15 RPM / 500 RPD
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
     "gemini-3.1-flash-lite-preview",
-    "gemini-3-flash-preview",         # обычные Flash: всего 5 RPM / 20 RPD — только в запас
+    "gemini-3-flash-preview",
     "gemini-flash-latest",
 ]
-# Рабочий список: в main() сверяется с models.list (остаются только доступные ключу модели из белого списка).
 GEMINI_MODELS = list(ALLOWED_GEMINI_MODELS)
-GEMINI_MODEL_BLACKLIST = set()     # постоянный блэклист — только после HTTP 404
+GEMINI_MODEL_BLACKLIST = set()
 _MODEL_COOLDOWN = {}
-GEMINI_MIN_INTERVAL_SEC = 4.2      # пауза между вызовами Gemini API (лимит 15 RPM)
-LAST_GEMINI_CALL_TS = 0.0          # время последнего запроса к Gemini
-GEMINI_DAILY_QUOTA_COOLDOWN_SEC = 6 * 3600   # модель с исчерпанным суточным лимитом (RPD) до конца прогона не трогаем
-GEMINI_MAX_CONSECUTIVE_429 = 3     # столько 429 подряд на одном лоте — прерываем перебор моделей
-GEMINI_GLOBAL_COOLDOWN_SEC = 30    # общий cooldown Gemini API после этого
+GEMINI_MIN_INTERVAL_SEC = 4.2
+LAST_GEMINI_CALL_TS = 0.0
+GEMINI_DAILY_QUOTA_COOLDOWN_SEC = 6 * 3600
+GEMINI_MAX_CONSECUTIVE_429 = 3
+GEMINI_GLOBAL_COOLDOWN_SEC = 30
 _GEMINI_GLOBAL_COOLDOWN_UNTIL = [0.0]
 
 GEMINI_LIST_URL = "https://generativelanguage.googleapis.com/v1beta/models"
@@ -114,7 +132,7 @@ GEMINI_URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
 TELEGRAM_MIN_DEAL_SCORE = 9
 TELEGRAM_MIN_DISCOUNT_RATIO = 0.30
 TELEGRAM_MIN_PROFIT_CZK = 1500
-MEDIAN_MAX_ABOVE_RATIO = 0.20   # при статистике Bazoš (n >= 3) оценка рынка не выше медианы модели + 20%
+MEDIAN_MAX_ABOVE_RATIO = 0.20
 TELEGRAM_MAX_PHONE_ITEMS_PER_RUN = 8
 
 AUKRO_MIN_AUCTION_BID_CZK = 300
@@ -123,7 +141,7 @@ AUKRO_MAX_CONSECUTIVE_CF_ERRORS = 3
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
-AUKRO_ENABLED = False   # в GitHub Actions Cloudflare блокирует Aukro (403); True — включить вручную
+AUKRO_ENABLED = False
 AUKRO_CATEGORY_URLS = [
     "https://aukro.cz/mobilni-telefony",
     "https://aukro.cz/pocitace-a-hry",
@@ -1195,7 +1213,6 @@ def _sbazar_img(src):
 
 
 def _sbazar_extract_items(data):
-    """Из JSON-ответа API Sbazar достаём список объявлений. Поддерживаем разные формы."""
     if isinstance(data, dict):
         for key in ("results", "items", "data", "offers", "ads"):
             v = data.get(key)
@@ -1212,7 +1229,6 @@ def _sbazar_extract_items(data):
 
 
 def _sbazar_price_from_item(item):
-    """Из объявления Sbazar вытаскиваем цену. Dohodou / zdarma / 0 -> None."""
     if not isinstance(item, dict):
         return None
     for k in ("price", "price_czk", "priceCzk", "priceAmount", "price_value"):
@@ -1308,7 +1324,6 @@ def _sbazar_item_to_ad(item):
 
 
 def parse_sbazar_api(data):
-    """Разбирает JSON-ответ API Sbazar. Возвращает (ads, total) или (None, 0), если JSON не список."""
     items = _sbazar_extract_items(data)
     if items is None:
         return None, 0
@@ -1320,30 +1335,6 @@ def parse_sbazar_api(data):
     return ads, len(items)
 
 
-def _sbazar_api_call(params, label):
-    """GET к Sbazar API. Возвращает Response (200 + JSON) или None. Ошибки копятся в SBAZAR_ERR."""
-    try:
-        r = fetch(SBAZAR_API_URL, delay=SBAZAR_DELAY, referer=SBAZAR_BASE,
-                  accept="application/json")
-    except TimeBudgetExceeded:
-        raise
-    except RateLimited:
-        log("  ✗ Sbazar API (%s): HTTP 429" % label)
-        SBAZAR_ERR[0] += 1
-        return None
-    except Exception as e:
-        log("  ✗ Sbazar API (%s): %s" % (label, type(e).__name__))
-        SBAZAR_ERR[0] += 1
-        return None
-    if r.status_code != 200:
-        log("  ✗ Sbazar API (%s): HTTP %s, начало ответа: %s" % (
-            label, r.status_code, re.sub(r"\s+", " ", r.text)[:250]))
-        SBAZAR_ERR[0] += 1
-        return None
-    SBAZAR_ERR[0] = 0
-    return r
-
-
 def run_cycle_sbazar(conn, prices_data, phone_state):
     """Sbazar через внутренний JSON REST API. 2 ошибки подряд — обход Sbazar прекращается."""
     SBAZAR_ERR[0] = 0
@@ -1352,7 +1343,6 @@ def run_cycle_sbazar(conn, prices_data, phone_state):
     if sbazar_first:
         log("Sbazar: первый запуск (2 тестовые проверки, остальное — в «просмотренные»)")
 
-    # (label, params)
     targets = []
     for cid in SBAZAR_CATEGORY_IDS:
         targets.append(("category_id=%s" % cid, {
@@ -1416,7 +1406,6 @@ def run_cycle_sbazar(conn, prices_data, phone_state):
             continue
         SBAZAR_ERR[0] = 0
 
-        # на поиске по ключевым словам ограничиваемся первыми N
         if label.startswith("phrase="):
             ads = ads[:SBAZAR_SEARCH_LIMIT]
 
@@ -1442,7 +1431,6 @@ _NON_DEVICE_KEYWORDS = [
 
 
 def _title_is_bundle(title_l):
-    """True, если в заголовке есть фраза «с чехлом/кейсом», т.е. это комплект, а не сам чехол."""
     for p in ACCESSORY_BUNDLE_PHRASES:
         if p in title_l:
             return True
@@ -1450,8 +1438,6 @@ def _title_is_bundle(title_l):
 
 
 def _compile_stop_re(words):
-    """Стоп-слово должно начинаться с границы слова: «poškozený» не режет «nepoškozený»,
-    «blokovaný» — «neblokovaný», «kryt» — «zakryté», «kabel» — «bezkabelový»."""
     return re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True)) + ")")
 
 
@@ -1460,15 +1446,11 @@ _TITLE_STOP_RE = _compile_stop_re(TITLE_ONLY_STOP_WORDS)
 
 
 def hard_prefilter(ad, keyword=None):
-    """Возвращает (ok, reason). Режет мусор ДО Gemini.
-    - HARD_STOP_WORDS проверяются в title + snippet.
-    - TITLE_ONLY_STOP_WORDS проверяются ТОЛЬКО в title (если это не комплект)."""
     title = (ad.get("title") or "")
     snippet = (ad.get("snippet") or "")
     title_l = title.lower()
     text_l = (title + " " + snippet).lower()
 
-    # 1. Цена
     price = ad.get("price")
     if price is None:
         return False, "нет цены"
@@ -1477,40 +1459,50 @@ def hard_prefilter(ad, keyword=None):
     if price < MIN_PRICE_CZK:
         return False, "цена %s < %s Kč" % (price, MIN_PRICE_CZK)
 
-    # 2. HARD_STOP_WORDS — в заголовке и описании
     m = _HARD_STOP_RE.search(text_l)
     if m:
         return False, "стоп-слово «%s»" % m.group(0)
 
-    # 3. TITLE_ONLY_STOP_WORDS — только в заголовке, и не блокируем комплекты
     is_bundle = _title_is_bundle(title_l)
     if not is_bundle:
         m = _TITLE_STOP_RE.search(title_l)
         if m:
             return False, "аксессуар в заголовке «%s»" % m.group(0)
 
-    # 4. Нерелевантный мусор
     for w in _NON_DEVICE_KEYWORDS:
         if w in title_l:
             return False, "нерелевантный товар «%s»" % w
 
-    # 5. Жёсткий liquid-фильтр, если включён
     if USE_LIQUID_PREFILTER and not any(k in title_l for k in LIQUID_KEYWORDS):
         return False, "нет ликвидных ключевых слов в названии"
 
     return True, ""
 
 
+# ---------------- АНТИ-СКАМ (по тексту объявления) -----------------
+def detect_hard_scam(text):
+    """Возвращает причину, если в тексте есть железные маркеры мошенничества/копии, иначе None."""
+    if not text:
+        return None
+    t = text.lower()
+    for w in SCAM_COPY_WORDS:
+        if w in t:
+            return "явная копия/реплика «%s»" % w
+    for w in SCAM_CONTACT_PHRASES:
+        if w in t:
+            return "увод с площадки / запрет звонков «%s»" % w
+    for w in SCAM_PREPAY_PHRASES:
+        if w in t:
+            return "требование предоплаты/только пересылка «%s»" % w
+    return None
+
+
 # --------- СВЕРКА БЕЛОГО СПИСКА С ДОСТУПНЫМИ МОДЕЛЯМИ ----------
 def _model_is_usable(model):
-    """Модель пригодна, если она не в постоянном блэклисте (туда попадают только по HTTP 404)."""
     return model not in GEMINI_MODEL_BLACKLIST
 
 
 def discover_gemini_models():
-    """Один раз за прогон: сверяем ALLOWED_GEMINI_MODELS с /v1beta/models и оставляем только те,
-    что реально доступны ключу (порядок приоритета — как в белом списке). Никакие другие модели
-    не добавляются. Если сверка не удалась — используется весь белый список (404 уберёт лишние)."""
     global GEMINI_MODELS
     GEMINI_MODELS = list(ALLOWED_GEMINI_MODELS)
     if not GEMINI_API_KEY:
@@ -1590,7 +1582,6 @@ def _safe_json_load(text):
 
 
 def _throttle_gemini():
-    """Не чаще одного запроса к Gemini раз в GEMINI_MIN_INTERVAL_SEC (15 RPM)."""
     global LAST_GEMINI_CALL_TS
     wait = GEMINI_MIN_INTERVAL_SEC - (time.time() - LAST_GEMINI_CALL_TS)
     if wait > 0:
@@ -1637,7 +1628,6 @@ def _post_gemini(model, prompt):
             log("  модель %s вернула кривой ответ: %s" % (model, e))
             return None, 200
 
-    # 404 — модели нет, блэклистим; остальные — короткий cooldown
     if r.status_code == 404:
         log("  модель %s: HTTP 404 — %s" % (model, r.text[:150]))
         _blacklist_model(model)
@@ -1662,8 +1652,6 @@ def _post_gemini(model, prompt):
 
 
 def _call_with_fallback(prompt, skip_model=None):
-    """Перебирает модели из белого списка. 3 ошибки HTTP 429 подряд на одном лоте — прерываем перебор,
-    ставим общий cooldown Gemini на GEMINI_GLOBAL_COOLDOWN_SEC и возвращаем (None, None)."""
     left = _GEMINI_GLOBAL_COOLDOWN_UNTIL[0] - time.time()
     if left > 0:
         log("  ⏸ Gemini на общем cooldown (ещё %d с) — лот проверю в следующий раз" % int(left))
@@ -1700,15 +1688,8 @@ def _normalize_gemini(g):
         score = int(g.get("deal_score") or 0)
     except (TypeError, ValueError):
         score = 0
-    summary = (g.get("summary_ru") or "").strip()
-    is_scam = summary.startswith("⚠️ Возможен скам")
-    if is_scam and score >= 4:
-        score = 3
-    if score >= 8 and is_scam:
-        score = 3
-    if is_scam:
-        g["should_notify"] = False
     g["deal_score"] = score
+    summary = (g.get("summary_ru") or "").strip()
     g["summary_ru"] = summary
     if "should_notify" not in g:
         g["should_notify"] = False
@@ -1734,6 +1715,22 @@ Aukro.cz и Sbazar.cz. Сейчас 2026 год, оценивай актуаль
 ФАКТИЧЕСКАЯ СТАТИСТИКА ЦЕН BAZOŠ (по такой же модели, если есть):
 {bazos_stats}
 
+ВАЖНЕЙШЕЕ ПРАВИЛО ПРО «СКАМ» И НИЗКУЮ ЦЕНУ:
+- Низкая цена САМА ПО СЕБЕ — это НЕ скам. Люди часто продают срочно (переезд, нужны деньги,
+  подарок, купили новый) и просто ставят цену ниже рынка. Такой лот — выгодная сделка,
+  should_notify=true (если товар ликвидный и релевантный), deal_score 8-10.
+- В описании может НЕ быть слов «osobní předání», это тоже НЕ признак скама.
+- Красивое рекламное описание, сгенерированное через ИИ, — НЕ признак скама.
+- Требуем СТРОГО железные маркеры мошенничества, чтобы выставить should_notify=false:
+  * Явная копия/реплика: слова «replika», «1:1», «klon», «aaa», «fake», «napodobenina».
+  * Увод с площадки / запрет звонков при низкой цене: «nevolat», «jen email», «pouze email»,
+    «pouze na mail», «jen mail», «pište na mail», «whatsapp», «jen sms», «pouze sms», «viber».
+  * Явное требование предоплаты / только пересылка при подозрительно низкой цене:
+    «platba předem», «předplatba», «pouze zásilkovna», «pouze poštou», «jsem v zahraničí»,
+    «pošlu kurýrem», «osobní předání není možné».
+- Если НИ ОДНОГО железного маркера нет — ставь should_notify=true (при прочих условиях),
+  а в summary_ru добавь пометку «⚠️ Низкая цена — проверить при встрече», чтобы пользователь знал.
+
 ОЦЕНКА РЫНКА (estimated_market_used_czk):
 - Сравнивай с РЕАЛЬНОЙ типичной («серединной») ценой Б/У на Bazoš/Aukro/Sbazar в Чехии,
   а НЕ с ценой нового товара в магазине.
@@ -1750,36 +1747,28 @@ deal_score (1–10), скидка от рынка б/у:
 - 20–35% — 5..7;
 - 36–44% — 8;
 - 45–55% — 9;
-- 55%+ без скама — 10.
+- 55%+ без железных маркеров скама — 10.
 
 should_notify (true/false) — главный флаг:
 TRUE ТОЛЬКО если ВСЕ условия:
   * товар рабочий, не заблокирован (is_broken=false),
   * ликвидный (is_liquid=true),
   * цена минимум на 30% ниже рынка (deal_score >= 9),
-  * реальная выгода >= 1500 Kč.
+  * реальная выгода >= 1500 Kč,
+  * в тексте НЕТ железных маркеров скама/копии (см. выше).
 
-FALSE во всех остальных случаях, в том числе:
-  * обычная «хорошая» цена 5-20% ниже рынка,
-  * битый хлам / «na díly»,
-  * подделки и реплики,
-  * пустые коробки и аксессуары без устройства,
-  * скам.
+FALSE ТОЛЬКО при наличии железных маркеров скама/копии (см. выше) или если товар явно битый/нерелевантный.
+Обычная «хорошая» цена 5-20% ниже рынка — can be true или false в зависимости от реальной выгоды,
+но не считай её скамом только из-за цены.
 
-СКАМ — should_notify=false и deal_score <= 3, summary_ru начинается с «⚠️ Возможен скам»:
-  * просит писать только на e-mail/WhatsApp/Viber, просит не звонить;
-  * требует предоплату / оплату доставки наперёд;
-  * отказ от личной встречи, только пересылка;
-  * аномально низкая цена (в 2-3 раза ниже рынка) за топовую технику
-    ПРИ условии «только предоплата/почта»;
-  * противоречия между названием/описанием/характеристиками;
-  * мутный машинно-переведённый текст без деталей.
-
-Опечатки («512 kB» вместо «512 GB») — НЕ скам, просто упомяни в summary_ru.
+СКРЫТЫЕ РИСКИ (снижай deal_score, но НЕ блокируй):
+- «100% baterie» / «nová baterie» на старых iPhone без подтверждения — максимум -2 к score;
+- замена экрана/корпуса на неоригинал — -2 к score;
+- «bez záruky» при цене близкой к рынку — -1 к score.
 
 iCloud: формулировки «odhlášený iCloud», «bez iCloud», «iCloud odpojen» — это НОРМАЛЬНО, само слово
-iCloud не дефект. is_broken=true или скам — только при реальных признаках блокировки или кражи:
-«zamčený iCloud», «Activation Lock», «blokovaný», MDM, чужие документы/чек, подозрение на краденое.
+iCloud не дефект. is_broken=true — только при реальных признаках блокировки или кражи:
+«zamčený iCloud», «Activation Lock», «blokovaný», MDM, чужие документы/чек.
 
 is_liquid=true для: консолей (PS5, Xbox, Switch OLED, Steam Deck), дронов DJI (Avata, Mini, Air, Mavic),
 умных очков (Ray-Ban Meta), VR (Meta Quest, Oculus), техники Apple (iPhone, MacBook M-серии, iPad Pro/Air,
@@ -1790,14 +1779,15 @@ is_liquid=false для нишевого/устаревшего/бытовой т
 посудомойки, плиты, ТВ от 43"). Для крупной техники is_target_item=false.
 
 ФОТОТЕХНИКА: старые и нишевые фотоаппараты, плёночные и среднеформатные камеры, обычную фотооптику
-(объективы, зеркалки и беззеркалки без особого спроса) помечай is_liquid=false. Современные экшн-камеры
-(GoPro, Insta360) и другую популярную ликвидную технику оценивай как обычно.
+помечай is_liquid=false. Современные экшн-камеры (GoPro, Insta360) оценивай как обычно.
 
 Верни СТРОГО JSON без пояснений и без markdown:
 {{"is_target_item": bool, "is_broken": bool, "is_liquid": bool,
 "estimated_market_used_czk": int, "deal_score": int, "should_notify": bool, "summary_ru": str}}
 
-summary_ru — 1-3 предложения по-русски: модель, состояние, почему выгодно или нет."""
+summary_ru — 1-3 предложения по-русски: модель, состояние, почему выгодно или нет.
+Если цена подозрительно низкая, но железных маркеров скама нет — начни summary_ru с
+«⚠️ Низкая цена — проверить при встрече. »"""
 
 
 def sale_info(ad):
@@ -1829,8 +1819,6 @@ def ask_gemini(ad, desc, bazos_stats_text=""):
 
 # ------------------------------ ПРОВЕРКА СДЕЛКИ ------------------------------
 def apply_median_anchor(g, stats):
-    """При статистике Bazoš (n >= 3) базовый ориентир — медиана модели: оценка рынка от Gemini
-    не может превышать медиану более чем на MEDIAN_MAX_ABOVE_RATIO (мин/макс в расчёте не участвуют)."""
     if not stats or not isinstance(g, dict):
         return g
     try:
@@ -1845,7 +1833,17 @@ def apply_median_anchor(g, stats):
     return g
 
 
-def check_deal_criteria(ad, g, bazos_stats=None):
+def check_deal_criteria(ad, g, bazos_stats=None, full_text=""):
+    """Возвращает (ok, reason).
+
+    Скам-блокировка ставится ТОЛЬКО при:
+      - железных маркерах в тексте (detect_hard_scam), ИЛИ
+      - Gemini явно указала маркер в summary_ru (replika/whatsapp/nevolat/předplatba/...).
+
+    Если Gemini написала «⚠️ Возможен скам» БЕЗ явного маркера в тексте — игнорируем это
+    (это просто низкая цена) и продолжаем проверку. При отправке добавляем пометку
+    «⚠️ Низкая цена — проверить при встрече».
+    """
     try:
         market = int(g.get("estimated_market_used_czk") or 0)
         score = int(g.get("deal_score") or 0)
@@ -1853,22 +1851,33 @@ def check_deal_criteria(ad, g, bazos_stats=None):
         return False, "некорректные числа в ответе Gemini"
 
     summary = (g.get("summary_ru") or "").strip()
-    is_scam = summary.startswith("⚠️ Возможен скам")
     should_notify = bool(g.get("should_notify"))
 
-    if is_scam:
-        return False, "пометка «⚠️ Возможен скам»"
+    # 1) Железные маркеры в тексте объявления
+    hard_scam_reason = detect_hard_scam(full_text)
+    if hard_scam_reason:
+        return False, "жёсткий скам-фильтр: %s" % hard_scam_reason
+
+    # 2) Железные маркеры в summary_ru от Gemini
+    hard_scam_in_summary = detect_hard_scam(summary)
+    if hard_scam_in_summary:
+        return False, "жёсткий скам-фильтр (Gemini): %s" % hard_scam_in_summary
+
+    # 3) Базовая релевантность
     if g.get("is_target_item") is not True:
         return False, "is_target_item=false"
     if g.get("is_liquid") is not True:
         return False, "is_liquid=false"
     if g.get("is_broken") is not False:
         return False, "is_broken не false"
-    if not should_notify:
-        return False, "should_notify=false"
+
+    # 4) Порог deal_score / should_notify
+    if score < TELEGRAM_MIN_DEAL_SCORE and not should_notify:
+        return False, "deal_score=%d < %d и should_notify=false" % (score, TELEGRAM_MIN_DEAL_SCORE)
     if score < TELEGRAM_MIN_DEAL_SCORE:
         return False, "deal_score=%d < %d" % (score, TELEGRAM_MIN_DEAL_SCORE)
 
+    # 5) Выгода и скидка
     price = ad["price"]
     if market <= 0:
         return False, "market <= 0"
@@ -1919,7 +1928,7 @@ def tg_header(ad):
     return "🔥 [Bazoš] %s" % ad["title"]
 
 
-def tg_deal(ad, g, photo, bazos_stats=None):
+def tg_deal(ad, g, photo, bazos_stats=None, low_price_warn=False):
     market = int(g["estimated_market_used_czk"])
     saving = market - ad["price"]
     if bazos_stats:
@@ -1927,10 +1936,13 @@ def tg_deal(ad, g, photo, bazos_stats=None):
             bazos_stats["n"], bazos_stats["median"], bazos_stats["min"], bazos_stats["max"])
     else:
         extra = "\n📈 Bazoš/Sbazar: точной статистики по модели мало (n < 3)"
+    warn = ""
+    if low_price_warn:
+        warn = "\n⚠️ Низкая цена — проверить при встрече."
     text = ("%s\n\n💰 Цена: %s Kč\n📊 Рынок (б/у): ~%s Kč\n💸 Экономия: ~%s Kč (%d%%)\n"
-            "⭐ Оценка: %s/10\n📍 %s%s\n\n%s\n\n🔗 %s") % (
+            "⭐ Оценка: %s/10\n📍 %s%s\n\n%s\n\n🔗 %s%s") % (
         tg_header(ad), ad["price"], market, saving, round(saving * 100 / market) if market else 0,
-        g.get("deal_score"), ad["city"] or "—", extra, g.get("summary_ru", ""), ad["url"])
+        g.get("deal_score"), ad["city"] or "—", extra, g.get("summary_ru", ""), ad["url"], warn)
     if photo:
         ok = tg_api("sendPhoto", {"chat_id": TELEGRAM_CHAT_ID, "photo": photo,
                                   "caption": text[:1000]})
@@ -1940,14 +1952,31 @@ def tg_deal(ad, g, photo, bazos_stats=None):
 
 
 # ------------------------------ ЛОГИКА ----------------------------
+def _low_price_flag(ad, g):
+    """True, если Gemini пометила лот как «Возможен скам» по низкой цене, но железных маркеров нет.
+    В этом случае мы отправляем, но добавляем предупреждение."""
+    summary = (g.get("summary_ru") or "").strip()
+    if not summary.startswith("⚠️ Возможен скам"):
+        return False
+    try:
+        market = int(g.get("estimated_market_used_czk") or 0)
+    except (TypeError, ValueError):
+        return False
+    price = ad.get("price") or 0
+    if market <= 0 or price <= 0:
+        return False
+    # «Возможен скам» без железных маркеров = просто низкая цена, помечаем предупреждением.
+    return True
+
+
 def evaluate(conn, ad, sb=None, prices_data=None):
     src = ad.get("source", "bazos")
     log("  → лот: %s (%s Kč)" % (ad["title"][:60], ad["price"]))
     html = ""
-    # Sbazar уже отдаёт описание в JSON API — отдельную HTML-страницу лота не запрашиваем.
     if src == "sbazar":
         photo = ad.get("photo")
         desc = ad.get("snippet", "") or ""
+        full_text = "%s\n%s" % (ad.get("title", ""), desc)
         ok, reason = hard_prefilter({"title": ad["title"], "snippet": desc, "price": ad["price"]})
         if not ok:
             log("  × жёсткий предфильтр: %s" % reason)
@@ -1967,14 +1996,16 @@ def evaluate(conn, ad, sb=None, prices_data=None):
             return False
         g = apply_median_anchor(g, bazos_stats)
         fp = make_fingerprint(ad, desc=desc)
-        ok, reason = check_deal_criteria(ad, g, bazos_stats)
+        ok, reason = check_deal_criteria(ad, g, bazos_stats, full_text=full_text)
         if ok:
             if db_fingerprint_seen(conn, fp):
                 log("  ⊘ дубль (уже отправлялось ранее), записываю id")
                 db_mark(conn, ad["id"], fingerprint=fp)
                 return True
-            log("  ✅ СУПЕРВЫГОДА — отправляю в Telegram")
-            sent = tg_deal(ad, g, photo, bazos_stats)
+            low_price_warn = _low_price_flag(ad, g)
+            log("  ✅ СУПЕРВЫГОДА — отправляю в Telegram%s" % (
+                " (с пометкой «Низкая цена»)" if low_price_warn else ""))
+            sent = tg_deal(ad, g, photo, bazos_stats, low_price_warn=low_price_warn)
             if sent:
                 db_mark(conn, ad["id"], fingerprint=fp)
             else:
@@ -2009,6 +2040,7 @@ def evaluate(conn, ad, sb=None, prices_data=None):
     if not desc:
         desc = ad.get("snippet", "")
 
+    full_text = "%s\n%s" % (ad.get("title", ""), desc)
     ok, reason = hard_prefilter({"title": ad["title"], "snippet": desc, "price": ad["price"]})
     if not ok:
         log("  × жёсткий предфильтр на детали: %s" % reason)
@@ -2032,14 +2064,16 @@ def evaluate(conn, ad, sb=None, prices_data=None):
     g = apply_median_anchor(g, bazos_stats)
     fp = make_fingerprint(ad, desc=desc or ad.get("snippet", ""))
 
-    ok, reason = check_deal_criteria(ad, g, bazos_stats)
+    ok, reason = check_deal_criteria(ad, g, bazos_stats, full_text=full_text)
     if ok:
         if db_fingerprint_seen(conn, fp):
             log("  ⊘ дубль (уже отправлялось ранее), записываю id")
             db_mark(conn, ad["id"], fingerprint=fp)
             return True
-        log("  ✅ СУПЕРВЫГОДА — отправляю в Telegram")
-        sent = tg_deal(ad, g, photo, bazos_stats)
+        low_price_warn = _low_price_flag(ad, g)
+        log("  ✅ СУПЕРВЫГОДА — отправляю в Telegram%s" % (
+            " (с пометкой «Низкая цена»)" if low_price_warn else ""))
+        sent = tg_deal(ad, g, photo, bazos_stats, low_price_warn=low_price_warn)
         if sent:
             db_mark(conn, ad["id"], fingerprint=fp)
         else:
@@ -2070,7 +2104,6 @@ def handle_new_ads(conn, new_ads, first_run, counter, sb=None, prices_data=None,
             log("  ⛔ Sbazar: %d ошибок подряд — остальные лоты Sbazar в этом запуске пропускаю" % SBAZAR_ERR[0])
             return
 
-        # не проверяем один и тот же лот дважды за прогон
         if ad["id"] in CHECKED_THIS_RUN:
             log("  ⊘ уже проверялся в этом прогоне: %s" % ad["title"][:50])
             continue
@@ -2272,10 +2305,9 @@ def main():
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         log("⚠ TELEGRAM_BOT_TOKEN/CHAT_ID не заданы")
 
-    prices_data = None   # None, пока файл не прочитан: пустым словарём его не затираем
+    prices_data = None
     conn = None
     try:
-        # Один раз за прогон: сверяем белый список моделей с доступными ключу
         discover_gemini_models()
 
         prices_data = load_prices()
@@ -2334,7 +2366,6 @@ def main():
     except TimeBudgetExceeded as e:
         log("⏱ %s" % e)
     finally:
-        # что бы ни случилось (в т.ч. истёк таймер): сохраняем статистику цен и закрываем базу
         if prices_data is not None:
             save_prices(prices_data)
         if conn is not None:
