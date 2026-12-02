@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-monitor.py — мониторинг Bazoš.cz и Aukro.cz + оценка через Gemini + уведомления в Telegram.
+monitor.py — мониторинг Bazoš.cz, Sbazar.cz и Aukro.cz + оценка через Gemini + уведомления в Telegram.
 Зависимости: requests, beautifulsoup4, seleniumbase (опционально для Aukro).
 Запуск (a-Shell):  pip install requests beautifulsoup4   затем   python monitor.py
 """
@@ -15,7 +15,7 @@ import sqlite3
 import statistics
 import time
 from datetime import datetime, timezone
-from urllib.parse import urljoin, urlparse, quote_plus
+from urllib.parse import urljoin, urlparse, quote_plus, quote
 
 import requests
 from bs4 import BeautifulSoup
@@ -43,6 +43,18 @@ CATEGORY_URLS = [
 ]
 BAZOS_SEARCH_URL = ("https://www.bazos.cz/search.php?hledat={query}"
                     "&rubriky=www&hlokalita=&humkreis=25&cenaod=&cenado=&order=")
+
+# --- Sbazar.cz (только requests, без браузера) ---
+SBAZAR_ENABLED = True
+SBAZAR_SEARCH_URL = "https://www.sbazar.cz/hledej/{query}"
+SBAZAR_CATEGORY_URLS = [
+    "https://www.sbazar.cz/94-mobil-bazar",         # Mobil bazar
+    "https://www.sbazar.cz/30-elektro-pocitace",    # Elektro a počítače
+]
+SBAZAR_DELAY = (0.5, 1.0)             # пауза между запросами к Sbazar, сек
+SBAZAR_MAX_PER_SEARCH = 10            # сколько карточек брать из выдачи по ключевому слову
+SBAZAR_MAX_CONSECUTIVE_ERRORS = 3     # 3 ошибки подряд (сеть / 403 / 429 / 5xx) — обход Sbazar прекращается
+SBAZAR_ERR = [0]                      # счётчик ошибок подряд в этом запуске
 
 MIN_PRICE_CZK = 1500
 
@@ -424,7 +436,7 @@ def save_prices(data):
 
 
 def remember_bazos_price(ad, data):
-    if ad.get("source") != "bazos":
+    if ad.get("source") not in ("bazos", "sbazar"):
         return
     price = ad.get("price")
     if not isinstance(price, int) or price < MIN_PRICE_CZK:
@@ -493,12 +505,12 @@ def lookup_price_stats(title, data):
 
 def format_stats_for_prompt(stats):
     if not stats:
-        return "нет точного совпадения по модели на Bazoš (n < 3)"
+        return "нет точного совпадения по модели на Bazoš/Sbazar (n < 3)"
     sig = stats["sig"]
     mods = ", ".join(sorted(sig["mods"])) or "без модификаций"
     return (
         "Точное совпадение модели: %s %s (%s, память: %s). "
-        "ОРИЕНТИР — МЕДИАНА по этой модели: %d Kč (%d лотов на Bazoš, цены продавцов). "
+        "ОРИЕНТИР — МЕДИАНА по этой модели: %d Kč (%d лотов на Bazoš/Sbazar, цены продавцов). "
         "Справочно: 25–75 перцентиль %d–%d Kč. Крайние значения (минимум %d Kč, максимум %d Kč) "
         "НЕ ориентир: минимум часто — дефектные или приманки, максимум — завышенные хотелки."
     ) % (sig["device"].upper(), sig["model"], mods, sig["storage"] or "не указана",
@@ -1163,6 +1175,191 @@ def aukro_diag(r):
 
 
 # -------------------------- ЖЁСТКИЙ ПРЕДФИЛЬТР ---------------------
+# ------------------------------ SBAZAR ----------------------------
+SBAZAR_BASE = "https://www.sbazar.cz/"
+SBAZAR_LOT_RE = re.compile(r"^/inzerat/(\d{5,})(?:-[^/]*)?/?$")
+
+
+def sbazar_lot_id(href):
+    """/inzerat/234195663-apple-watch-ultra-3 (или полный URL sbazar.cz) -> '234195663'; иначе None."""
+    if not href or not isinstance(href, str):
+        return None
+    p = urlparse(href.strip())
+    if p.netloc and not p.netloc.lower().endswith("sbazar.cz"):
+        return None
+    m = SBAZAR_LOT_RE.match(p.path)
+    return m.group(1) if m else None
+
+
+def _sbazar_img(src):
+    if not isinstance(src, str) or not src.strip():
+        return None
+    src = src.strip()
+    if src.startswith("//"):
+        return "https:" + src
+    if src.startswith("http"):
+        return src
+    return None
+
+
+def sbazar_html_cards(soup):
+    """HTML-карточки: ссылки /inzerat/<id>-slug, поднимаемся к контейнеру одного лота (до 5 уровней)."""
+    out = []
+    done = set()
+    for a in soup.find_all("a", href=True):
+        lid = sbazar_lot_id(a["href"])
+        if not lid or lid in done:
+            continue
+        done.add(lid)
+
+        card = a
+        node = a
+        for _ in range(5):
+            parent = node.parent
+            if parent is None or parent.name in ("body", "html", "[document]"):
+                break
+            ids = set(sbazar_lot_id(x["href"]) for x in parent.find_all("a", href=True))
+            ids.discard(None)
+            if len(ids) > 1:
+                break
+            card = parent
+            node = parent
+
+        title = ""
+        head = a.find(["h1", "h2", "h3", "h4"]) or card.find(["h2", "h3", "h4"])
+        if head:
+            title = head.get_text(" ", strip=True)
+        if not title:
+            for link in card.find_all("a", href=True):
+                if sbazar_lot_id(link["href"]) == lid:
+                    t = link.get_text(" ", strip=True) or link.get("title") or link.get("aria-label") or ""
+                    if len(t) > len(title):
+                        title = t.strip()
+        if not title:
+            img = card.find("img", alt=True)
+            title = img["alt"].strip() if img else ""
+        mp = PRICE_RE.search(title)
+        if mp:                      # якорь охватывает всю карточку: отрезаем цену от названия
+            title = title[:mp.start()].strip()
+
+        text = card.get_text(" ", strip=True)
+        if re.search(r"rezervov", text, re.I):
+            continue                # «Rezervováno» — лот уже не купить
+        price = parse_price(text)   # «Dohodou» / «Zdarma» без «Kč» -> None
+
+        photo = None
+        for img in card.find_all("img"):
+            photo = _sbazar_img(img.get("src") or img.get("data-src") or (img.get("srcset") or "").split(" ")[0])
+            if photo:
+                break
+        loc_el = card.find(class_=re.compile(r"loc|place|city|mist|obec", re.I))
+        rest = PRICE_RE.sub(" ", text.replace(title, " ", 1) if title else text)
+        out.append({
+            "lid": lid, "title": title, "price": price, "photo": photo,
+            "url": urljoin(SBAZAR_BASE, a["href"]),
+            "city": loc_el.get_text(" ", strip=True) if loc_el else "",
+            "snippet": re.sub(r"\s+", " ", rest).strip()[:400],
+        })
+    return out
+
+
+def sbazar_jsonld_items(soup):
+    """JSON-LD (Schema.org): название, ссылка, цена и картинка лота, если они есть на странице."""
+    out = []
+    seen = set()
+    for tag in soup.find_all("script", type="application/ld+json"):
+        raw = tag.string if tag.string else tag.get_text()
+        try:
+            data = json.loads(raw)
+        except Exception:
+            continue
+        for d in walk_json(data):
+            url = d.get("url") or d.get("@id")
+            lid = sbazar_lot_id(url) if isinstance(url, str) else None
+            if not lid or lid in seen:
+                continue
+            seen.add(lid)
+            offers = d.get("offers")
+            if isinstance(offers, list):
+                offers = offers[0] if offers else None
+            price = None
+            if isinstance(offers, dict):
+                price = to_price(offers.get("price")) or to_price(offers.get("lowPrice"))
+            name = d.get("name")
+            out.append({
+                "lid": lid, "title": name.strip() if isinstance(name, str) else "", "price": price,
+                "photo": _img_from(d.get("image")) or None, "url": urljoin(SBAZAR_BASE, url),
+                "city": "", "snippet": "",
+            })
+    return out
+
+
+def parse_sbazar(html, base_url=SBAZAR_BASE):
+    """Возвращает (ads, total). ads — лоты с ценой >= MIN_PRICE_CZK; total — сколько лотов найдено на странице."""
+    soup = BeautifulSoup(html, "html.parser")
+    found = {}
+    order = []
+    for h in sbazar_html_cards(soup):
+        found[h["lid"]] = h
+        order.append(h["lid"])
+    for o in sbazar_jsonld_items(soup):
+        cur = found.get(o["lid"])
+        if cur is None:
+            found[o["lid"]] = o
+            order.append(o["lid"])
+        else:
+            for k in ("title", "price", "photo"):
+                if not cur.get(k) and o.get(k):
+                    cur[k] = o[k]
+    ads = []
+    for lid in order:
+        o = found[lid]
+        if not o.get("title") or o.get("price") is None or o["price"] < MIN_PRICE_CZK:
+            continue
+        ads.append({
+            "id": "sbazar_" + lid,
+            "url": o.get("url") or urljoin(base_url, "/inzerat/" + lid),
+            "title": o["title"],
+            "price": o["price"],
+            "city": o.get("city") or "",
+            "snippet": o.get("snippet") or "",
+            "top": False,
+            "source": "sbazar",
+            "photo": o.get("photo"),
+        })
+    return ads, len(order)
+
+
+def parse_detail_sbazar(html):
+    """Описание и фото со страницы лота: JSON-LD Product/Offer, затем og:description / meta description."""
+    soup = BeautifulSoup(html, "html.parser")
+    desc = ""
+    for tag in soup.find_all("script", type="application/ld+json"):
+        raw = tag.string if tag.string else tag.get_text()
+        try:
+            data = json.loads(raw)
+        except Exception:
+            continue
+        for d in walk_json(data):
+            v = d.get("description")
+            kind = str(d.get("@type") or "").lower()
+            if isinstance(v, str) and ("offers" in d or kind in ("product", "offer", "individualproduct")):
+                if len(v) > len(desc):
+                    desc = v
+    if not desc:
+        for attrs in ({"property": "og:description"}, {"name": "description"}):
+            m = soup.find("meta", attrs=attrs)
+            if m and m.get("content"):
+                desc = m["content"]
+                break
+    desc = BeautifulSoup(desc, "html.parser").get_text(" ", strip=True) if desc else ""
+    photo = None
+    og = soup.find("meta", attrs={"property": "og:image"})
+    if og and og.get("content"):
+        photo = _sbazar_img(og["content"])
+    return re.sub(r"\s+", " ", desc)[:3000], photo
+
+
 _NON_DEVICE_KEYWORDS = [
     "auto", "autodíl", "autodil", "pneu", "guma", "kolo", "kola",
     "oblečení", "obleceni", "tričko", "tricko", "bunda", "kalhoty", "boty",
@@ -1538,6 +1735,8 @@ def sale_info(ad):
                     "итоговая цена может вырасти)" % (("около %s" % m) if m is not None
                                                       else "не более %d" % AUKRO_AUCTION_MAX_MINUTES))
         return "Aukro, Kup teď (фиксированная цена)"
+    if ad.get("source") == "sbazar":
+        return "Sbazar (обычное объявление)"
     return "Bazoš (обычное объявление)"
 
 
@@ -1642,6 +1841,8 @@ def tg_header(ad):
             return "⏳ [Aukro • Аукцион, осталось %s мин] %s" % (
                 m if m is not None else "≤%d" % AUKRO_AUCTION_MAX_MINUTES, ad["title"])
         return "🔥 [Aukro • Kup teď] %s" % ad["title"]
+    if ad.get("source") == "sbazar":
+        return "🔥 [Sbazar] %s" % ad["title"]
     return "🔥 [Bazoš] %s" % ad["title"]
 
 
@@ -1649,10 +1850,10 @@ def tg_deal(ad, g, photo, bazos_stats=None):
     market = int(g["estimated_market_used_czk"])
     saving = market - ad["price"]
     if bazos_stats:
-        extra = "\n📈 Bazoš: %d лотов, медиана %d Kč (диапазон %d–%d Kč)" % (
+        extra = "\n📈 Bazoš/Sbazar: %d лотов, медиана %d Kč (диапазон %d–%d Kč)" % (
             bazos_stats["n"], bazos_stats["median"], bazos_stats["min"], bazos_stats["max"])
     else:
-        extra = "\n📈 Bazoš: точной статистики по модели мало (n < 3)"
+        extra = "\n📈 Bazoš/Sbazar: точной статистики по модели мало (n < 3)"
     text = ("%s\n\n💰 Цена: %s Kč\n📊 Рынок (б/у): ~%s Kč\n💸 Экономия: ~%s Kč (%d%%)\n"
             "⭐ Оценка: %s/10\n📍 %s%s\n\n%s\n\n🔗 %s") % (
         tg_header(ad), ad["price"], market, saving, round(saving * 100 / market) if market else 0,
@@ -1671,19 +1872,38 @@ def evaluate(conn, ad, sb=None, prices_data=None):
     log("  → лот: %s (%s Kč)" % (ad["title"][:60], ad["price"]))
     html = ""
     try:
-        r = fetch_aukro_html(ad["url"], sb) if src == "aukro" else fetch(ad["url"])
+        if src == "aukro":
+            r = fetch_aukro_html(ad["url"], sb)
+        elif src == "sbazar":
+            r = fetch(ad["url"], delay=SBAZAR_DELAY, referer=SBAZAR_BASE)
+        else:
+            r = fetch(ad["url"])
         if r.status_code == 200:
             html = r.text
+            if src == "sbazar":
+                SBAZAR_ERR[0] = 0
+        elif src == "sbazar" and (r.status_code in (403, 408) or r.status_code >= 500):
+            log("  ✗ Sbazar: лот вернул HTTP %s" % r.status_code)
+            SBAZAR_ERR[0] += 1
     except RateLimited:
+        if src != "sbazar":
+            raise
+        log("  ✗ Sbazar: HTTP 429 на странице лота")
+        SBAZAR_ERR[0] += 1
+    except TimeBudgetExceeded:
         raise
     except Exception as e:
         log("  ✗ не открыть лот: %s" % type(e).__name__)
+        if src == "sbazar":
+            SBAZAR_ERR[0] += 1
 
     photo = ad.get("photo")
     desc = ""
     if html:
         if src == "aukro":
             desc, p = parse_detail_aukro(html, ad["id"].replace("aukro_", ""))
+        elif src == "sbazar":
+            desc, p = parse_detail_sbazar(html)
         else:
             desc, p = parse_detail(html)
         photo = photo or p
@@ -1702,7 +1922,7 @@ def evaluate(conn, ad, sb=None, prices_data=None):
         stats, key, _ = lookup_price_stats(ad["title"], prices_data)
         if stats:
             bazos_stats = stats
-            log("  📈 Bazoš: %s (%d лотов, медиана %d Kč)" % (key, stats["n"], stats["median"]))
+            log("  📈 Bazoš/Sbazar: %s (%d лотов, медиана %d Kč)" % (key, stats["n"], stats["median"]))
 
     stats_text = format_stats_for_prompt(bazos_stats) if bazos_stats else ""
     g = ask_gemini(ad, desc, stats_text)
@@ -1745,6 +1965,10 @@ def handle_new_ads(conn, new_ads, first_run, counter, sb=None, prices_data=None,
             check_time_budget("handle_ads")
         except TimeBudgetExceeded as e:
             log("⏱ %s — прекращаю обработку пачки" % e)
+            return
+
+        if ad.get("source") == "sbazar" and SBAZAR_ERR[0] >= SBAZAR_MAX_CONSECUTIVE_ERRORS:
+            log("  ⛔ Sbazar: %d ошибок подряд — остальные лоты Sbazar в этом запуске пропускаю" % SBAZAR_ERR[0])
             return
 
         # не проверяем один и тот же лот дважды за прогон
@@ -1941,6 +2165,74 @@ def run_cycle_aukro(conn, sb=None, prices_data=None, phone_state=None):
                 return
 
 
+def _sbazar_get(url):
+    """GET страницы Sbazar. Возвращает Response или None. Ошибки сети / 403 / 429 / 5xx копятся в SBAZAR_ERR."""
+    try:
+        r = fetch(url, delay=SBAZAR_DELAY, referer=SBAZAR_BASE)
+    except TimeBudgetExceeded:
+        raise
+    except RateLimited:
+        log("  ✗ Sbazar: HTTP 429")
+        SBAZAR_ERR[0] += 1
+        return None
+    except Exception as e:
+        log("  ✗ Sbazar: %s" % type(e).__name__)
+        SBAZAR_ERR[0] += 1
+        return None
+    if r.status_code in (403, 408) or r.status_code >= 500:
+        log("  ✗ Sbazar: HTTP %s" % r.status_code)
+        SBAZAR_ERR[0] += 1
+        return None
+    if r.status_code != 200:
+        log("  ⚠ Sbazar: HTTP %s (не считаю ошибкой)" % r.status_code)
+        return None
+    SBAZAR_ERR[0] = 0
+    return r
+
+
+def run_cycle_sbazar(conn, prices_data, phone_state):
+    """Sbazar: профильные категории + поиск по SEARCH_KEYWORDS. 3 ошибки подряд — обход прекращается."""
+    SBAZAR_ERR[0] = 0
+    sbazar_first = not db_has_prefix(conn, "sbazar_")
+    counter = [FIRST_RUN_TEST_COUNT if sbazar_first else 0]
+    if sbazar_first:
+        log("Sbazar: первый запуск (2 тестовые проверки, остальное — в «просмотренные»)")
+
+    targets = [("категория", u) for u in SBAZAR_CATEGORY_URLS]
+    targets += [(kw, SBAZAR_SEARCH_URL.format(query=quote(kw.strip(), safe=""))) for kw in SEARCH_KEYWORDS]
+
+    for label, url in targets:
+        try:
+            check_time_budget("sbazar")
+        except TimeBudgetExceeded as e:
+            log("⏱ %s — Sbazar прекращён" % e)
+            return
+        if SBAZAR_ERR[0] >= SBAZAR_MAX_CONSECUTIVE_ERRORS:
+            log("⛔ Sbazar: %d ошибок подряд — прекращаю обход Sbazar в этом запуске" % SBAZAR_ERR[0])
+            return
+        log("Sbazar %s: %s" % ("поиск" if label != "категория" else "категория", url if label == "категория" else label))
+        r = _sbazar_get(url)
+        if r is None:
+            continue
+        ads, total = parse_sbazar(r.text)
+        if total == 0:
+            log("  ⚠ Sbazar: лотов 0 (HTTP %s, %d байт). Начало страницы: %s" % (
+                r.status_code, len(r.text), page_text_preview(r.text, 200)))
+            continue
+        if label != "категория":
+            ads = ads[:SBAZAR_MAX_PER_SEARCH]
+
+        for a in ads:
+            remember_bazos_price(a, prices_data)
+        if ads:
+            save_prices(prices_data)
+
+        new_ads = [a for a in ads if not db_is_seen(conn, a["id"])]
+        log("  Sbazar: %d лотов на странице, с ценой: %d, новых: %d" % (total, len(ads), len(new_ads)))
+        handle_new_ads(conn, new_ads, sbazar_first, counter, prices_data=prices_data,
+                       phone_state=phone_state)
+
+
 def main():
     log("Старт (лимит %d с). База: %s, статистика: %s" % (
         MAX_RUNTIME_SECONDS, DB_PATH, PRICES_PATH))
@@ -1973,6 +2265,16 @@ def main():
             log("⚠ 429 на Bazoš (%s)" % e)
         except Exception as e:
             log("⚠ ошибка Bazoš: %s" % e)
+
+        if SBAZAR_ENABLED:
+            try:
+                run_cycle_sbazar(conn, prices_data, phone_state)
+            except TimeBudgetExceeded as e:
+                log("⏱ %s — Sbazar прекращён" % e)
+            except RateLimited as e:
+                log("⚠ 429 на Sbazar (%s)" % e)
+            except Exception as e:
+                log("⚠ ошибка Sbazar: %s" % e)
 
         if AUKRO_ENABLED:
             try:
