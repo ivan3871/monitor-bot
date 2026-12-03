@@ -16,7 +16,7 @@ import statistics
 import time
 import unicodedata
 from datetime import datetime, timezone
-from urllib.parse import urljoin, urlparse, quote_plus, quote
+from urllib.parse import urljoin, urlparse, quote_plus
 
 import requests
 from bs4 import BeautifulSoup
@@ -76,6 +76,10 @@ TITLE_ONLY_STOP_WORDS = [
     "kryt", "pouzdro", "obal", "řemínek", "reminek",
     "krabice", "nabíječka", "nabijecka", "kabel", "kablik",
     "dokovací stanice", "dock",
+    # аксессуары и периферия к консолям/камерам
+    "ps vr", "psvr", "playstation vr",
+    "ovladač", "ovladac", "dualsense", "dualshock", "kinect", "volant",
+    "stabilizátor", "stabilizator", "gimbal", "stativ", "selfie",
 ]
 
 # Фразы-исключения: если в заголовке это встречается, значит продаётся комплект, а не аксессуар
@@ -90,14 +94,25 @@ ACCESSORY_BUNDLE_PHRASES = [
 # Железные маркеры мошенничества в тексте (применяются вместе с «аномально низкой ценой»)
 SCAM_CONTACT_PHRASES = [
     # запрет звонков / только SMS
-    "nevolat", "nevolat!", "nevolat.", "jen sms", "pouze sms",
+    "nevolat", "nevolat!", "nevolat.",
+    "nereaguji na hovory", "na hovory nereaguji", "nezvedam", "nezvedám",
+    "jen sms", "pouze sms",
+    "pište na sms", "piste na sms", "pište sms", "piste sms",
     # «только email» и «пишите на почту» (включая вежливые формулировки)
-    "jen email", "jen e-mail", "pouze email", "pouze e-mail", "pouze na mail", "jen mail",
-    "pište na mail", "pisete na mail", "pište na email", "pisete na email", "pište na e-mail",
-    "napište na mail", "napište na email", "napište na e-mail",
-    "ozvěte se na email", "ozvěte se na e-mail", "ozvěte se na mail",
+    "jen email", "jen e-mail", "jen na mail", "jen mail",
+    "pouze email", "pouze e-mail", "pouze na email", "pouze na e-mail", "pouze na mail",
+    "pište na mail", "pisete na mail", "piste na mail",
+    "pište na email", "pisete na email", "piste na email",
+    "pište na e-mail", "piste na e-mail",
+    "napište na mail", "napiste na mail",
+    "napište na email", "napiste na email",
+    "napište na e-mail", "napiste na e-mail",
+    "ozvěte se na email", "ozvete se na email",
+    "ozvěte se na e-mail", "ozvete se na e-mail",
+    "ozvěte se na mail", "ozvete se na mail",
     "kontaktujte e-mailem", "kontaktujte emailem",
-    "kontaktujte mě e-mailem", "kontaktujte mě emailem",
+    "kontaktujte mě e-mailem", "kontaktujte me e-mailem",
+    "kontaktujte mě emailem", "kontaktujte me emailem",
     "kontaktovat emailem", "kontaktovat e-mailem",
     # мессенджеры
     "whatsapp", "viber", "telegram",
@@ -329,7 +344,7 @@ DEVICE_PATTERNS = [
     (r"\bimac\b", "imac"),
     (r"\bairpods\s*(pro|max)?\b", "airpods"),
     (r"\bapple\s*watch\b|\bwatch\s*(se|ultra|series)?\b", "apple watch"),
-    (r"\bplaystation\s*(5|4|3|2)?\b|\bps\s*([5432])\b", "playstation"),
+    (r"(?<!\bpro\s)(?<!\bna\s)\bplaystation\s*(5|4|3|2)?\b|(?<!\bpro\s)(?<!\bna\s)\bps\s*([5432])\b", "playstation"),
     (r"\bxbox\s*(series\s*[xs]|one|360)?\b", "xbox"),
     (r"\bnintendo\s*switch\b|\bswitch\b", "nintendo switch"),
     (r"\bsteam\s*deck\b", "steam deck"),
@@ -359,6 +374,7 @@ MOD_WORDS = {
 }
 
 STORAGE_RE = re.compile(r"\b(\d{2,4})\s*(gb|g|tb|t)\b", re.I)
+APPLE_CHIP_RE = re.compile(r"\b(m[1-5])(?:\s*(pro|max|ultra))?\b", re.I)
 
 
 def extract_model_signature(title):
@@ -392,6 +408,14 @@ def extract_model_signature(title):
         if w in ("mini", "avata", "mavic", "series", "rtx", "gtx", "rx", "quest") and i + 1 < len(words) and re.fullmatch(r"\d{1,4}|[xs]", words[i + 1]):
             mods.add("%s %s" % (w, words[i + 1]))
 
+    if device in ("macbook", "ipad", "mac mini", "imac"):
+        cm = APPLE_CHIP_RE.search(t)
+        if cm:
+            chip = cm.group(1).lower()
+            if cm.group(2):
+                chip = "%s %s" % (chip, cm.group(2).lower())
+            mods.add(chip)
+
     model = None
     if device in ("iphone", "ipad", "apple watch", "macbook", "imac"):
         for i, w in enumerate(words):
@@ -402,7 +426,7 @@ def extract_model_signature(title):
                         break
                 break
     elif device == "playstation":
-        m2 = re.search(r"\b(?:playstation|ps)\s*([5432])\b", t)
+        m2 = re.search(r"(?<!\bpro\s)(?<!\bna\s)\b(?:playstation|ps)\s*([5432])\b", t)
         if m2:
             model = m2.group(1)
     elif device == "xbox":
@@ -417,6 +441,10 @@ def extract_model_signature(title):
             m3 = re.search(r"\b(\d)\b", t)
             if m3:
                 model = m3.group(1)
+    elif device == "insta360":
+        m2 = re.search(r"\b(x[2-5]|ace\s*(?:pro\s*)?\d|go\s*\d(?:s)?|one\s*(?:rs|r|x\d?))\b", t)
+        if m2:
+            model = re.sub(r"\s+", " ", m2.group(1)).strip()
     elif device in ("rtx", "gtx", "radeon"):
         m2 = re.search(r"\b(?:rtx|gtx|radeon\s*rx?)\s*(\d{3,4})\b", t)
         if m2:
@@ -448,12 +476,35 @@ def signature_key(sig):
 
 
 # ---------------------- СТАТИСТИКА ЦЕН BAZOŠ ----------------------
+def _sanitize_loaded_prices(data):
+    """Одноразовая очистка устаревших смешанных ключей (insta360 с голой цифрой, macbook без M-чипа)."""
+    if not isinstance(data, dict):
+        return {}, 0
+    removed = 0
+    for k in list(data.keys()):
+        parts = k.split("|")
+        if len(parts) < 3:
+            continue
+        dev, mod, mods = parts[0], parts[1], parts[2]
+        if dev == "insta360" and re.fullmatch(r"\d+", mod):
+            data.pop(k, None)
+            removed += 1
+        elif dev == "macbook" and not re.search(r"\bm[1-5]\b", mods):
+            data.pop(k, None)
+            removed += 1
+    return data, removed
+
+
 def load_prices():
     try:
         with open(PRICES_PATH, "r", encoding="utf-8") as f:
             data = json.load(f)
         if not isinstance(data, dict):
             return {}
+        data, removed = _sanitize_loaded_prices(data)
+        if removed:
+            log("🧹 Очищено устаревших смешанных ключей статистики: %d" % removed)
+            save_prices(data)
         return data
     except FileNotFoundError:
         return {}
@@ -1340,26 +1391,16 @@ def aukro_diag(r):
 
 
 # ------------------------------ SBAZAR (JSON API) -----------------
-SDN_RESIZE_PARAMS = "fl=res,800,600,3|jpg,80"
-
-
-def _sbazar_resize(url):
-    """Картинки sdn.cz без параметров ресайза Telegram часто не может скачать — добавляем ?fl=res,800,600,3|jpg,80."""
-    if isinstance(url, str) and "sdn.cz" in url and "fl=" not in url:
-        url += ("&" if "?" in url else "?") + SDN_RESIZE_PARAMS
-    return url
-
-
 def _sbazar_img(src):
     if not isinstance(src, str) or not src.strip():
         return None
     src = src.strip()
     if src.startswith("//"):
-        return _sbazar_resize("https:" + src)
+        return "https:" + src
     if src.startswith("http"):
-        return _sbazar_resize(src)
+        return src
     if src.startswith("/"):
-        return _sbazar_resize(urljoin(SBAZAR_BASE, src))
+        return urljoin(SBAZAR_BASE, src)
     return None
 
 
@@ -1915,7 +1956,7 @@ Aukro.cz и Sbazar.cz. Сегодня декабрь 2026 года: оценив
     «kontaktovat emailem», «kontaktovat e-mailem», «pište na email», «pište na e-mail», «pište na mail»,
     «napište na email», «napište na e-mail», «napište na mail», «ozvěte se na email», «ozvěte se na mail»,
     «jen email», «pouze email», «pouze na mail», «jen mail», «whatsapp», «viber», «telegram»,
-    «nevolat», «jen sms», «pouze sms».
+    «nevolat», «nereaguji na hovory», «jen sms», «pouze sms», «pište na sms».
   * Явное требование предоплаты / только пересылка при подозрительно низкой цене:
     «platba předem», «předplatba», «pouze zásilkovna», «pouze poštou», «jsem v zahraničí»,
     «pošlu kurýrem», «osobní předání není možné».
