@@ -343,7 +343,7 @@ DEVICE_PATTERNS = [
     (r"\bmac\s*mini\b", "mac mini"),
     (r"\bimac\b", "imac"),
     (r"\bairpods\s*(pro|max)?\b", "airpods"),
-    (r"\bapple\s*watch\b|\bwatch\s*(se|ultra|series)?\b", "apple watch"),
+    (r"\b(?:apple\s*|i)?watch\s*(se|ultra|series)?\b", "apple watch"),
     (r"(?<!\bpro\s)(?<!\bna\s)\bplaystation\s*(5|4|3|2)?\b|(?<!\bpro\s)(?<!\bna\s)\bps\s*([5432])\b", "playstation"),
     (r"\bxbox\s*(series\s*[xs]|one|360)?\b", "xbox"),
     (r"\bnintendo\s*switch\b|\bswitch\b", "nintendo switch"),
@@ -355,7 +355,7 @@ DEVICE_PATTERNS = [
     (r"\brtx\s*\d{4}\b", "rtx"),
     (r"\bgtx\s*\d{3,4}\b", "gtx"),
     (r"\bradeon\s*(rx)?\s*\d{3,4}\b", "radeon"),
-    (r"\bgopro\b", "gopro"),
+    (r"\bgo\s*pro\b", "gopro"),
     (r"\binsta\s*360\b|\binsta360\b", "insta360"),
     (r"\bsony\b", "sony"),
     (r"\bcanon\b", "canon"),
@@ -419,12 +419,37 @@ def extract_model_signature(title):
     model = None
     if device in ("iphone", "ipad", "apple watch", "macbook", "imac"):
         for i, w in enumerate(words):
-            if w == device.split()[0]:
-                for j in range(i + 1, min(i + 3, len(words))):
+            if w in (device.split()[0], "watch", "iwatch"):
+                for j in range(i + 1, min(i + 4, len(words))):
                     if re.fullmatch(r"\d{1,4}", words[j]):
                         model = words[j]
                         break
                 break
+        if not model and device == "apple watch":
+            if "ultra" in mods:
+                model = "ultra"
+            elif "se" in mods:
+                model = "se"
+    elif device == "airpods":
+        m2 = re.search(r"\bairpods\s*(?:pro|max)?\s*([1-4])\b", t)
+        if m2:
+            model = m2.group(1)
+        elif "max" in mods:
+            model = "max"
+        elif "pro" in mods:
+            model = "pro"
+    elif device == "nintendo switch":
+        m2 = re.search(r"\bswitch\s*(2|oled|lite)\b", t)
+        if m2:
+            model = m2.group(1)
+        elif "oled" in mods:
+            model = "oled"
+        elif "lite" in mods:
+            model = "lite"
+    elif device == "gopro":
+        m2 = re.search(r"\b(?:hero\s*)?(\d{1,2}|max)\b", t)
+        if m2:
+            model = m2.group(1)
     elif device == "playstation":
         m2 = re.search(r"(?<!\bpro\s)(?<!\bna\s)\b(?:playstation|ps)\s*([5432])\b", t)
         if m2:
@@ -450,7 +475,7 @@ def extract_model_signature(title):
         if m2:
             model = m2.group(1)
     elif device == "meta quest":
-        m2 = re.search(r"\bquest\s*(\d)\b", t)
+        m2 = re.search(r"\bquest\s*(\d+s?)\b", t)
         if m2:
             model = m2.group(1)
     else:
