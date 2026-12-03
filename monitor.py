@@ -139,7 +139,17 @@ GEMINI_URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
 TELEGRAM_MIN_DEAL_SCORE = 9
 TELEGRAM_MIN_DISCOUNT_RATIO = 0.30
 TELEGRAM_MIN_PROFIT_CZK = 1500
-MEDIAN_MAX_ABOVE_RATIO = 0.20
+MEDIAN_MAX_ABOVE_RATIO = 0.10   # при n >= 3 оценка рынка не выше медианы + 10%
+MEDIAN_MAX_PRICE_RATIO = 0.72   # при n >= 3: цена лота выше 72% скорректированного рынка -> should_notify=False
+
+# --- Живая статистика цен по модели (если в bazos_prices.json n < 3) ---
+LIVE_STATS_ENABLED = True
+LIVE_STATS_MIN_PRICE_CZK = 2000      # дешевле — скорее аксессуар, живой поиск не запускаем
+LIVE_MAX_QUERIES_PER_RUN = 8         # потолок живых поисков за прогон (бережём лимит 300 с)
+LIVE_SBAZAR_LIMIT = 20               # сколько объявлений брать со Sbazar API (phrase=...)
+LIVE_CLUSTER_MIN_RATIO = 0.35        # цены ниже 35% медианы кластера — мусор/чехлы/скам
+LIVE_QUERIED = set()                 # модели, по которым живой поиск уже был в этом прогоне
+LIVE_QUERY_COUNT = [0]
 TELEGRAM_MAX_PHONE_ITEMS_PER_RUN = 8
 
 AUKRO_MIN_AUCTION_BID_CZK = 300
@@ -182,23 +192,6 @@ DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bazos_seen.d
 
 FIRST_RUN_TEST_COUNT = 2
 FINGERPRINT_WINDOW_DAYS = 14
-
-# --- Онлайн-сбор статистики (если n < 3) ---
-LIVE_MARKET_MIN_SAMPLES = 3
-LIVE_MARKET_SBAZAR_LIMIT = 20
-LIVE_MARKET_BAZOS_LIMIT = 20
-LIVE_MARKET_MAX_RETRIES = 1
-# Отсекаем цены ниже 35% от медианного кластера (чехлы, скам)
-LIVE_MARKET_LOW_CLUSTER_RATIO = 0.35
-
-# --- Google Search Grounding ---
-GEMINI_USE_GOOGLE_SEARCH = True
-# Модели, у которых нет google_search — туда запрос уйдёт без tools
-GEMINI_NO_GOOGLE_SEARCH = set()
-
-# --- Жёсткая Python-проверка после Gemini ---
-PYTHON_MARKET_CAP_RATIO = 1.10
-PYTHON_MAX_PRICE_RATIO_OF_MARKET = 0.72
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -545,6 +538,130 @@ def lookup_price_stats(title, data):
         "key": key,
         "sig": sig,
     }, key, prices
+
+
+def _model_query(sig):
+    """Поисковый запрос по сигнатуре модели: «iphone 16 pro 128»."""
+    parts = [sig["device"], sig["model"]]
+    parts += sorted(m for m in sig["mods"] if m != sig["device"])
+    if sig.get("storage"):
+        parts.append(re.sub(r"[a-z]+$", "", sig["storage"]))
+    return re.sub(r"\s+", " ", " ".join(parts)).strip()
+
+
+def _live_sbazar(query):
+    """Поиск на Sbazar JSON API: phrase=<модель>, limit=20. Ошибки -> пустой список."""
+    if not SBAZAR_ENABLED or SBAZAR_ERR[0] >= SBAZAR_MAX_CONSECUTIVE_ERRORS:
+        return []
+    check_time_budget("live_sbazar")
+    time.sleep(random.uniform(*SBAZAR_DELAY))
+    try:
+        r = session.get(SBAZAR_API_URL, params={"phrase": query, "limit": LIVE_SBAZAR_LIMIT},
+                        timeout=REQUEST_TIMEOUT,
+                        headers={"Accept": "application/json", "Referer": SBAZAR_BASE,
+                                 "User-Agent": HEADERS["User-Agent"]})
+        if r.status_code != 200:
+            log("  🌐 Sbazar live: HTTP %s" % r.status_code)
+            return []
+        items = _sbazar_extract_items(r.json())
+    except TimeBudgetExceeded:
+        raise
+    except Exception as e:
+        log("  🌐 Sbazar live: %s" % type(e).__name__)
+        return []
+    ads = []
+    for it in items or []:
+        ad = _sbazar_item_to_ad(it)
+        if ad:
+            ads.append(ad)
+    return ads
+
+
+def _live_bazos(query):
+    """Поиск на Bazoš: hledat=<модель>. Ошибки -> пустой список."""
+    try:
+        r = fetch(BAZOS_SEARCH_URL.format(query=quote_plus(query)))
+        if r.status_code != 200:
+            log("  🌐 Bazoš live: HTTP %s" % r.status_code)
+            return []
+        ads, total, _tops = parse_category(r.text, "https://www.bazos.cz/")
+        return ads[:LIVE_SBAZAR_LIMIT]
+    except (TimeBudgetExceeded, KeyboardInterrupt):
+        raise
+    except RateLimited:
+        log("  🌐 Bazoš live: HTTP 429")
+        return []
+    except Exception as e:
+        log("  🌐 Bazoš live: %s" % type(e).__name__)
+        return []
+
+
+def fetch_live_market_prices(model_query, prices_data=None, target_key=None):
+    """Быстрый живой поиск цен по модели на Sbazar (JSON API, phrase=..., limit=20) и Bazoš (hledat=...).
+    Мусор отсекается существующим hard_prefilter (аксессуары, сломанные, увод на email и т.д.), затем внутри
+    каждой модели выбрасываются цены ниже LIVE_CLUSTER_MIN_RATIO (35%) медианы кластера (чехлы, скам).
+    Чистые цены записываются в prices_data (bazos_prices.json) под ключами своих моделей.
+    Возвращает список цен именно искомой модели (target_key), либо всех, если target_key не задан."""
+    ads = _live_sbazar(model_query) + _live_bazos(model_query)
+    groups = {}
+    have = set()
+    for a in ads:
+        if a["id"] in have:
+            continue
+        have.add(a["id"])
+        ok, _reason = hard_prefilter({"title": a["title"], "snippet": a.get("snippet", ""), "price": a["price"]})
+        if not ok:
+            continue
+        sig = extract_model_signature(a["title"])
+        groups.setdefault(signature_key(sig) if sig else "", []).append(a)
+
+    result = []
+    for key, items in groups.items():
+        med = statistics.median(a["price"] for a in items)
+        keep = [a for a in items if a["price"] >= med * LIVE_CLUSTER_MIN_RATIO]
+        if prices_data is not None and key:
+            for a in keep:
+                remember_bazos_price(a, prices_data)
+        if target_key is None or key == target_key:
+            result += [a["price"] for a in keep]
+    return sorted(result)
+
+
+def get_market_stats(ad, prices_data):
+    """Статистика Bazoš/Sbazar по модели лота: сначала локальная база, при n < 3 — живой поиск
+    (только для лотов, прошедших hard_prefilter, с ценой похожей на устройство). Возвращает stats или None."""
+    if not isinstance(prices_data, dict):
+        return None
+    stats, key, _ = lookup_price_stats(ad["title"], prices_data)
+    if stats:
+        log("  📈 Bazoš/Sbazar: %s (%d лотов, медиана %d Kč)" % (key, stats["n"], stats["median"]))
+        return stats
+    if not LIVE_STATS_ENABLED or ad.get("price", 0) < LIVE_STATS_MIN_PRICE_CZK:
+        return None
+    sig = extract_model_signature(ad["title"])
+    if not sig:
+        return None
+    key = signature_key(sig)
+    if key in LIVE_QUERIED or LIVE_QUERY_COUNT[0] >= LIVE_MAX_QUERIES_PER_RUN:
+        return None
+    LIVE_QUERIED.add(key)
+    LIVE_QUERY_COUNT[0] += 1
+    query = _model_query(sig)
+    log("  🌐 n < 3 — живой поиск цен: «%s»" % query)
+    try:
+        prices = fetch_live_market_prices(query, prices_data, target_key=key)
+    except TimeBudgetExceeded:
+        raise
+    except Exception as e:
+        log("  🌐 живой поиск не удался: %s" % type(e).__name__)
+        return None
+    save_prices(prices_data)
+    stats, _, _ = lookup_price_stats(ad["title"], prices_data)
+    if stats:
+        log("  🌐 live-статистика: %d цен, медиана %d Kč" % (stats["n"], stats["median"]))
+    else:
+        log("  🌐 живой поиск дал %d подходящих цен (нужно >= %d)" % (len(prices), PRICES_STATS_MIN_SAMPLES))
+    return stats
 
 
 def format_stats_for_prompt(stats):
@@ -1654,19 +1771,22 @@ def _throttle_gemini():
     LAST_GEMINI_CALL_TS = time.time()
 
 
-def _post_gemini(model, prompt, use_google_search=True):
+_NO_SEARCH_MODELS = set()    # модели, которые вернули 400 на google_search — дальше без tools
+
+
+def _post_gemini(model, prompt, use_search=False):
     if _is_model_in_cooldown(model):
         log("  модель %s в cooldown, пропускаю" % model)
         return None, -1
 
     url = GEMINI_URL.format(model=model)
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"responseMimeType": "application/json"},
-    }
-    if use_google_search and GEMINI_USE_GOOGLE_SEARCH and model not in GEMINI_NO_GOOGLE_SEARCH:
+    search_on = bool(use_search) and model not in _NO_SEARCH_MODELS
+    payload = {"contents": [{"parts": [{"text": prompt}]}]}
+    if search_on:
+        # Google Search grounding; с tools режим responseMimeType=json не используем, JSON разбираем из текста
         payload["tools"] = [{"google_search": {}}]
-
+    else:
+        payload["generationConfig"] = {"responseMimeType": "application/json"}
     check_time_budget("gemini")
     _throttle_gemini()
     check_time_budget("gemini")
@@ -1685,22 +1805,21 @@ def _post_gemini(model, prompt, use_google_search=True):
 
     if r.status_code == 200:
         try:
-            text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+            cand = r.json()["candidates"][0]
+            parts = (cand.get("content") or {}).get("parts") or []
+            text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
             data = _safe_json_load(text)
             if isinstance(data, list) and data:
                 data = data[0]
             if not isinstance(data, dict):
                 raise ValueError("ответ не JSON-объект")
+            gm = cand.get("groundingMetadata") or {}
+            data["_grounded"] = bool(search_on and (gm.get("groundingChunks") or gm.get("webSearchQueries")
+                                                    or gm.get("groundingSupports")))
             return data, 200
         except Exception as e:
             log("  модель %s вернула кривой ответ: %s" % (model, e))
             return None, 200
-
-    if r.status_code == 400 and use_google_search:
-        # Модель может не поддерживать google_search — повторяем без tools
-        log("  модель %s: HTTP 400 с google_search — повтор без tools" % model)
-        GEMINI_NO_GOOGLE_SEARCH.add(model)
-        return _post_gemini(model, prompt, use_google_search=False)
 
     if r.status_code == 404:
         log("  модель %s: HTTP 404 — %s" % (model, r.text[:150]))
@@ -1716,6 +1835,10 @@ def _post_gemini(model, prompt, use_google_search=True):
         else:
             _set_model_cooldown(model, GEMINI_COOLDOWN_SEC)
         return None, 429
+    if r.status_code == 400 and search_on:
+        log("  модель %s: HTTP 400 на google_search — повторяю без tools" % model)
+        _NO_SEARCH_MODELS.add(model)
+        return _post_gemini(model, prompt, use_search=False)
     if r.status_code in (400, 403, 500, 502, 503, 504):
         log("  модель %s: HTTP %s — %s" % (model, r.status_code, r.text[:150]))
         _set_model_cooldown(model, GEMINI_COOLDOWN_SEC)
@@ -1725,7 +1848,7 @@ def _post_gemini(model, prompt, use_google_search=True):
     return None, r.status_code
 
 
-def _call_with_fallback(prompt, skip_model=None):
+def _call_with_fallback(prompt, skip_model=None, use_search=False):
     left = _GEMINI_GLOBAL_COOLDOWN_UNTIL[0] - time.time()
     if left > 0:
         log("  ⏸ Gemini на общем cooldown (ещё %d с) — лот проверю в следующий раз" % int(left))
@@ -1738,7 +1861,7 @@ def _call_with_fallback(prompt, skip_model=None):
             continue
         if _is_model_in_cooldown(model):
             continue
-        data, status = _post_gemini(model, prompt)
+        data, status = _post_gemini(model, prompt, use_search=use_search)
         if isinstance(data, dict):
             return data, model
         if status == 429:
@@ -1769,23 +1892,14 @@ def _normalize_gemini(g):
         g["should_notify"] = False
     else:
         g["should_notify"] = bool(g.get("should_notify"))
-    # Унификация имени поля рыночной цены
-    for key in ("market_price_czk", "estimated_market_used_czk"):
-        if key in g:
-            try:
-                g["estimated_market_used_czk"] = int(g.get(key) or 0)
-            except (TypeError, ValueError):
-                g["estimated_market_used_czk"] = 0
-            break
     return g
 
 
 # ----------------------------- GEMINI -----------------------------
 PROMPT = """Ты — опытный чешский реселлер электроники и гаджетов с многолетним опытом на Bazoš.cz,
-Aukro.cz и Sbazar.cz.
-
-СЕГОДНЯШНЯЯ ДАТА: декабрь 2026 года. Актуальны поколения iPhone 17/18, MacBook M4/M5 и т.д.
-Старые поколения (iPhone 16, iPhone 15, M1/M2/M3) стоят значительно дешевле, чем в 2024-2025.
+Aukro.cz и Sbazar.cz. Сегодня декабрь 2026 года: оценивай актуальные цены и поколения техники именно
+на эту дату (актуальны iPhone 17/18, MacBook на M4/M5 и т.д.; старые поколения стоят значительно дешевле,
+чем в твоей памяти — данные 2024 года устарели).
 
 Задача: определить, является ли лот СУПЕРВЫГОДНЫМ для перепродажи или для покупки себе
 с огромной скидкой. Присылаем только «жир» — обычные хорошие цены НЕ интересны.
@@ -1799,26 +1913,6 @@ Aukro.cz и Sbazar.cz.
 
 ФАКТИЧЕСКАЯ СТАТИСТИКА ЦЕН BAZOŠ (по такой же модели, если есть):
 {bazos_stats}
-
-ОПРЕДЕЛЕНИЕ РЫНОЧНОЙ ЦЕНЫ (market_price_czk):
-- Если передана локальная медиана Bazoš/Sbazar (n >= 3) — опирайся В ПЕРВУЮ ОЧЕРЕДЬ на неё
-  и НЕ завышай market_price_czk более чем на 10% от этой медианы. Это главный ориентир.
-- Если локальной статистики мало (n < 3) — ОБЯЗАТЕЛЬНО используй поиск Google (google_search)
-  по чешским доскам (bazos.cz, sbazar.cz, aukro.cz), чтобы найти реальные текущие цены б/у
-  в Kč на конец 2026 года. Ищи минимум 2-3 реальных актуальных объявления по этой модели.
-- КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО угадывать цену из старой памяти! Если ни локальная база,
-  ни Google Search не дали минимум 2 реальных актуальных объявления в Kč — ставь
-  market_price_czk = 0, deal_score = 1, should_notify = false.
-- Не подмешивай другие модели и не ориентируйся на цену нового товара в магазине.
-- Для аукциона цена — текущая ставка, финальная может вырасти.
-- Версии только с eSIM (США) и батарея < 85% оценивай на 15–20% дешевле.
-
-deal_score (1–10), скидка от рынка б/у:
-- <20% — 1..4;
-- 20–35% — 5..7;
-- 36–44% — 8;
-- 45–55% — 9;
-- 55%+ без железных маркеров скама — 10.
 
 ВАЖНЕЙШЕЕ ПРАВИЛО ПРО «СКАМ» И НИЗКУЮ ЦЕНУ:
 - Низкая цена САМА ПО СЕБЕ — это НЕ скам. Люди часто продают срочно (переезд, нужны деньги,
@@ -1844,17 +1938,39 @@ deal_score (1–10), скидка от рынка б/у:
 - Если НИ ОДНОГО железного маркера нет — ставь should_notify=true (при прочих условиях),
   а в summary_ru добавь пометку «⚠️ Низкая цена — проверить при встрече», чтобы пользователь знал.
 
+ОЦЕНКА РЫНКА (estimated_market_used_czk):
+- estimated_market_used_czk — ТОЛЬКО реальная типичная («серединная») цена Б/У в Kč на Bazoš/Aukro/Sbazar
+  в Чехии на конец 2026 года, а НЕ цена нового товара в магазине.
+- Если дана статистика Bazoš/Sbazar (n >= 3) — опирайся в первую очередь на её МЕДИАНУ по этой конкретной
+  модели (не на минимум и не на максимум). Скорректируй её по состоянию, комплектации (коробка, зарядка,
+  гарантия, чеки) и ревизии/поколению (память, версия, год). НЕ завышай оценку более чем на 10% от
+  медианы. НЕ подмешивай другие модели.
+- Если статистики нет (n < 3): ОБЯЗАТЕЛЬНО используй поиск Google (google_search) по чешским доскам
+  (bazos.cz, sbazar.cz, aukro.cz) и найди реальные текущие объявления б/у именно этой модели в Kč на конец
+  2026 года. КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО угадывать цену по старой памяти. Если ни статистика, ни поиск Google
+  не дали минимум 2 реальных актуальных объявления этой модели с ценой в Kč — ставь
+  estimated_market_used_czk = 0, deal_score = 1, should_notify = false.
+- Для аукциона цена — текущая ставка, финальная может вырасти.
+- Версии только с eSIM (США) и батарея < 85% оценивай на 15–20% дешевле.
+
+deal_score (1–10), скидка от рынка б/у:
+- <20% — 1..4;
+- 20–35% — 5..7;
+- 36–44% — 8;
+- 45–55% — 9;
+- 55%+ без железных маркеров скама — 10.
+
 should_notify (true/false) — главный флаг:
 TRUE ТОЛЬКО если ВСЕ условия:
   * товар рабочий, не заблокирован (is_broken=false),
   * ликвидный (is_liquid=true),
   * цена минимум на 30% ниже рынка (deal_score >= 9),
   * реальная выгода >= 1500 Kč,
-  * в тексте НЕТ железных маркеров скама/копии (см. выше),
-  * market_price_czk > 0 (подтверждён статистикой или Google Search).
+  * в тексте НЕТ железных маркеров скама/копии (см. выше).
 
-FALSE ТОЛЬКО при наличии железных маркеров скама/копии (см. выше), если товар явно битый/нерелевантный,
-или если market_price_czk = 0 (нет подтверждённой рыночной цены).
+FALSE ТОЛЬКО при наличии железных маркеров скама/копии (см. выше) или если товар явно битый/нерелевантный.
+Обычная «хорошая» цена 5-20% ниже рынка — can be true или false в зависимости от реальной выгоды,
+но не считай её скамом только из-за цены.
 
 СКРЫТЫЕ РИСКИ (снижай deal_score, но НЕ блокируй):
 - «100% baterie» / «nová baterie» на старых iPhone без подтверждения — максимум -2 к score;
@@ -1878,7 +1994,7 @@ is_liquid=false для нишевого/устаревшего/бытовой т
 
 Верни СТРОГО JSON без пояснений и без markdown:
 {{"is_target_item": bool, "is_broken": bool, "is_liquid": bool,
-"market_price_czk": int, "deal_score": int, "should_notify": bool, "summary_ru": str}}
+"estimated_market_used_czk": int, "deal_score": int, "should_notify": bool, "summary_ru": str}}
 
 summary_ru — 1-3 предложения по-русски: модель, состояние, почему выгодно или нет.
 Если цена подозрительно низкая, но железных маркеров скама нет — начни summary_ru с
@@ -1898,17 +2014,18 @@ def sale_info(ad):
     return "Bazoš (обычное объявление)"
 
 
-def ask_gemini(ad, desc, bazos_stats_text=""):
+def ask_gemini(ad, desc, bazos_stats_text="", use_search=False):
     prompt = PROMPT.format(title=ad["title"], price=ad["price"], city=ad["city"] or "?",
                            desc=desc or "(пусто)", sale_info=sale_info(ad),
                            bazos_stats=bazos_stats_text or "нет")
-    g, used = _call_with_fallback(prompt)
+    g, used = _call_with_fallback(prompt, use_search=use_search)
     if not isinstance(g, dict):
         log("  ✗ ни одна модель не ответила")
         return None
     g = _normalize_gemini(g)
-    log("  ответила модель: %s (deal_score=%s, should_notify=%s, market_price_czk=%s)" % (
-        used, g.get("deal_score"), g.get("should_notify"), g.get("estimated_market_used_czk")))
+    log("  ответила модель: %s (deal_score=%s, should_notify=%s%s)" % (
+        used, g.get("deal_score"), g.get("should_notify"),
+        ", Google Search" if g.get("_grounded") else ""))
     return g
 
 
@@ -1928,49 +2045,34 @@ def apply_median_anchor(g, stats):
     return g
 
 
-def apply_python_market_cap(g, stats):
-    """Жёсткая проверка после Gemini: если есть подтверждённая медиана (n >= 3),
-    ограничиваем market_price_czk сверху int(median * 1.10).
-    Возвращает True, если после пересчёта should_notify остаётся True."""
-    if not stats or not isinstance(g, dict):
-        return True
-    try:
-        market = int(g.get("estimated_market_used_czk") or 0)
-    except (TypeError, ValueError):
-        market = 0
-    cap = int(stats["median"] * PYTHON_MARKET_CAP_RATIO)
-    if market > cap:
-        log("  ⚖ Python: market_price_czk %d Kč > медиана*1.10 = %d Kč — принудительно ограничиваю" % (market, cap))
-        g["estimated_market_used_czk"] = cap
-        market = cap
-    if market <= 0:
+def finalize_market(ad, g, stats):
+    """Жёсткая проверка рынка после ответа Gemini.
+    1) нет статистики (n < 3) и нет ответа с Google Search -> рынок «из головы» не принимаем (0 / 1 / false);
+    2) n >= 3: оценка не выше int(медиана * 1.10); скидка считается от скорректированного рынка;
+       если цена лота > 72% рынка — should_notify=False."""
+    if not isinstance(g, dict):
+        return g
+    if stats is None and not g.get("_grounded"):
+        if int(g.get("estimated_market_used_czk") or 0) > 0:
+            log("  ⛔ нет статистики (n < 3) и нет данных Google Search — рыночную цену Gemini не принимаю")
+        g["estimated_market_used_czk"] = 0
+        g["deal_score"] = 1
         g["should_notify"] = False
-        return False
-    price = int(g.get("_ad_price") or 0)
-    if price <= 0:
-        return g.get("should_notify", False)
-    if price > market * PYTHON_MAX_PRICE_RATIO_OF_MARKET:
-        if g.get("should_notify"):
-            log("  ⚖ Python: цена %d Kč > %.2f * рынок %d Kč — снимаю should_notify" % (
-                price, PYTHON_MAX_PRICE_RATIO_OF_MARKET, market))
-        g["should_notify"] = False
-        return False
-    # Пересчёт deal_score от скорректированной рыночной цены
-    discount = (market - price) / market if market else 0
-    if discount < 0.20:
-        score = min(int(g.get("deal_score") or 0), 4)
-    elif discount < 0.35:
-        score = min(int(g.get("deal_score") or 0), 7)
-    elif discount < 0.36:
-        score = min(int(g.get("deal_score") or 0), 7)
-    elif discount < 0.45:
-        score = min(int(g.get("deal_score") or 0), 8)
-    elif discount < 0.55:
-        score = min(int(g.get("deal_score") or 0), 9)
-    else:
-        score = int(g.get("deal_score") or 0)
-    g["deal_score"] = max(1, score)
-    return True
+        g["_blocked"] = "нет подтверждённой рыночной цены (n < 3 и нет данных Google Search)"
+        return g
+    g = apply_median_anchor(g, stats)
+    if stats:
+        try:
+            market = int(g.get("estimated_market_used_czk") or 0)
+        except (TypeError, ValueError):
+            market = 0
+        if market > 0 and ad["price"] > market * MEDIAN_MAX_PRICE_RATIO:
+            log("  ⛔ цена %d > %d%% скорректированного рынка (%d Kč) — should_notify=false" % (
+                ad["price"], int(MEDIAN_MAX_PRICE_RATIO * 100), market))
+            g["should_notify"] = False
+            g["_blocked"] = "цена %d > %d%% рынка %d (скорректирован по медиане)" % (
+                ad["price"], int(MEDIAN_MAX_PRICE_RATIO * 100), market)
+    return g
 
 
 def check_deal_criteria(ad, g, bazos_stats=None, full_text=""):
@@ -1989,6 +2091,9 @@ def check_deal_criteria(ad, g, bazos_stats=None, full_text=""):
         score = int(g.get("deal_score") or 0)
     except (TypeError, ValueError):
         return False, "некорректные числа в ответе Gemini"
+
+    if g.get("_blocked"):
+        return False, g["_blocked"]
 
     summary = (g.get("summary_ru") or "").strip()
     should_notify = bool(g.get("should_notify"))
@@ -2011,18 +2116,17 @@ def check_deal_criteria(ad, g, bazos_stats=None, full_text=""):
     if g.get("is_broken") is not False:
         return False, "is_broken не false"
 
-    # 4) Рыночная цена должна быть подтверждена
-    if market <= 0:
-        return False, "market_price_czk = 0 (нет подтверждённой рыночной цены)"
-
-    # 5) Порог deal_score / should_notify
+    # 4) Порог deal_score / should_notify
     if score < TELEGRAM_MIN_DEAL_SCORE and not should_notify:
         return False, "deal_score=%d < %d и should_notify=false" % (score, TELEGRAM_MIN_DEAL_SCORE)
     if score < TELEGRAM_MIN_DEAL_SCORE:
         return False, "deal_score=%d < %d" % (score, TELEGRAM_MIN_DEAL_SCORE)
 
-    # 6) Выгода и скидка
+    # 5) Выгода и скидка
     price = ad["price"]
+    if market <= 0:
+        return False, "market <= 0"
+
     max_allowed_price = int(market * (1 - TELEGRAM_MIN_DISCOUNT_RATIO))
     if price > max_allowed_price:
         return False, "цена %d > рынок*0.70 (%d), скидка < %d%%" % (
@@ -2033,147 +2137,6 @@ def check_deal_criteria(ad, g, bazos_stats=None, full_text=""):
         return False, "выгода %d Kč < %d Kč" % (profit, TELEGRAM_MIN_PROFIT_CZK)
 
     return True, ""
-
-
-# ------------------------- ОНЛАЙН-СБОР СТАТИСТИКИ ------------------
-def _live_market_cluster_prices(prices):
-    """Отсекает цены ниже 35% от медианного кластера (чехлы, скам) и выше 3x медианы."""
-    if not prices:
-        return []
-    prices = sorted(prices)
-    med = statistics.median(prices)
-    if med <= 0:
-        return prices
-    lo = med * LIVE_MARKET_LOW_CLUSTER_RATIO
-    hi = med * 3.0
-    return [p for p in prices if lo <= p <= hi]
-
-
-def fetch_live_market_prices(model_query, prices_data=None):
-    """Быстрый онлайн-поиск реальных цен по модели в Sbazar JSON API и Bazoš.
-    Отфильтровывает мусор/аксессуары через hard_prefilter, отсекает цены ниже 35% от медианного кластера.
-    Записывает найденные цены в bazos_prices.json.
-    Возвращает (median_price, n) или (None, 0), если не удалось собрать достаточно данных.
-    """
-    if not model_query:
-        return None, 0
-    if prices_data is None:
-        prices_data = {}
-
-    sig = extract_model_signature(model_query)
-    if not sig:
-        return None, 0
-    key = signature_key(sig)
-    log("  🌐 онлайн-сбор цен по модели: %s" % model_query)
-
-    collected_prices = []
-    collected_ids = set()
-
-    def process_ads(ads):
-        for a in ads:
-            title_l = (a.get("title") or "").lower()
-            # Проверяем, что объявление именно по этой модели (совпадение сигнатуры)
-            sig2 = extract_model_signature(a.get("title") or "")
-            if not sig2 or signature_key(sig2) != key:
-                continue
-            ok, _ = hard_prefilter(a)
-            if not ok:
-                continue
-            price = a.get("price")
-            if not isinstance(price, int) or price < MIN_PRICE_CZK:
-                continue
-            ad_id = str(a.get("id") or "")
-            if ad_id and ad_id in collected_ids:
-                continue
-            if ad_id:
-                collected_ids.add(ad_id)
-            collected_prices.append(price)
-            remember_bazos_price(a, prices_data)
-
-    # Sbazar JSON API
-    try:
-        check_time_budget("live_sbazar")
-        r = session.get(
-            SBAZAR_API_URL,
-            params={"phrase": model_query, "limit": LIVE_MARKET_SBAZAR_LIMIT},
-            timeout=REQUEST_TIMEOUT,
-            headers={"Accept": "application/json", "Referer": SBAZAR_BASE,
-                     "User-Agent": HEADERS["User-Agent"]},
-        )
-        if r.status_code == 200:
-            ads, _ = parse_sbazar_api(r.json())
-            if ads:
-                process_ads(ads)
-    except Exception as e:
-        log("    Sbazar онлайн: %s" % type(e).__name__)
-
-    # Bazoš поиск
-    try:
-        check_time_budget("live_bazos")
-        url = BAZOS_SEARCH_URL.format(query=quote_plus(model_query))
-        r = fetch(url)
-        if r.status_code == 200:
-            ads, total, tops = parse_category(r.text, "https://www.bazos.cz/")
-            if ads:
-                process_ads(ads[:LIVE_MARKET_BAZOS_LIMIT])
-    except Exception as e:
-        log("    Bazoš онлайн: %s" % type(e).__name__)
-
-    # Кластеризация: отсекаем аксессуары/скам
-    filtered = _live_market_cluster_prices(collected_prices)
-    if len(filtered) < LIVE_MARKET_MIN_SAMPLES:
-        log("    собрано %d цен, после кластеризации %d — недостаточно (нужно %d)" % (
-            len(collected_prices), len(filtered), LIVE_MARKET_MIN_SAMPLES))
-        return None, 0
-
-    median_price = int(statistics.median(filtered))
-    log("    ✅ онлайн-медиана %d Kč (n=%d)" % (median_price, len(filtered)))
-    if prices_data is not None:
-        save_prices(prices_data)
-    return median_price, len(filtered)
-
-
-def ensure_market_stats(ad, prices_data):
-    """Возвращает (stats_dict_или_None, stats_text). Если локальных данных мало (n < 3),
-    делает онлайн-сбор и формирует stats_dict из онлайн-медианы."""
-    stats, key, prices = lookup_price_stats(ad["title"], prices_data)
-    if stats:
-        return stats, format_stats_for_prompt(stats)
-
-    # Локальных данных мало — пробуем онлайн-сбор
-    sig = extract_model_signature(ad["title"])
-    if not sig:
-        return None, ""
-    model_query = "%s %s" % (sig["device"], sig["model"])
-    # Добавляем модификаторы для точности
-    mods = sorted(sig["mods"])
-    if mods:
-        model_query += " " + " ".join(mods)
-    if sig["storage"]:
-        model_query += " " + sig["storage"]
-
-    live_median, live_n = fetch_live_market_prices(model_query, prices_data)
-    if live_median and live_n >= LIVE_MARKET_MIN_SAMPLES:
-        stats = {
-            "n": live_n,
-            "median": live_median,
-            "min": live_median,
-            "max": live_median,
-            "p25": live_median,
-            "p75": live_median,
-            "key": key or "",
-            "sig": sig,
-            "online": True,
-        }
-        text = (
-            "Онлайн-статистика (Google/Bazoš/Sbazar поиск): %s %s (%s, память: %s). "
-            "МЕДИАНА по %d реальным объявлениям: %d Kč. "
-            "Это подтверждённая рыночная цена — используй её как основной ориентир."
-        ) % (sig["device"].upper(), sig["model"], ", ".join(mods) or "без модификаций",
-             sig["storage"] or "не указана", live_n, live_median)
-        return stats, text
-
-    return None, ""
 
 
 # ---------------------------- TELEGRAM ----------------------------
@@ -2256,12 +2219,8 @@ def tg_deal(ad, g, photo, bazos_stats=None, low_price_warn=False):
     market = int(g["estimated_market_used_czk"])
     saving = market - ad["price"]
     if bazos_stats:
-        if bazos_stats.get("online"):
-            extra = "\n📈 Онлайн-статистика: %d объявлений, медиана %d Kč" % (
-                bazos_stats["n"], bazos_stats["median"])
-        else:
-            extra = "\n📈 Bazoš/Sbazar: %d лотов, медиана %d Kč (диапазон %d–%d Kč)" % (
-                bazos_stats["n"], bazos_stats["median"], bazos_stats["min"], bazos_stats["max"])
+        extra = "\n📈 Bazoš/Sbazar: %d лотов, медиана %d Kč (диапазон %d–%d Kč)" % (
+            bazos_stats["n"], bazos_stats["median"], bazos_stats["min"], bazos_stats["max"])
     else:
         extra = "\n📈 Bazoš/Sbazar: точной статистики по модели мало (n < 3)"
     warn = ""
@@ -2310,22 +2269,13 @@ def evaluate(conn, ad, sb=None, prices_data=None):
             fp = make_fingerprint(ad, desc=desc)
             db_mark(conn, ad["id"], fingerprint=fp)
             return True
-
-        bazos_stats, stats_text = ensure_market_stats(ad, prices_data)
-        if bazos_stats:
-            if bazos_stats.get("online"):
-                log("  📈 Онлайн-медиана: %d Kč (n=%d)" % (bazos_stats["median"], bazos_stats["n"]))
-            else:
-                log("  📈 Bazoš/Sbazar: %s (%d лотов, медиана %d Kč)" % (
-                    bazos_stats["key"], bazos_stats["n"], bazos_stats["median"]))
-
-        g = ask_gemini(ad, desc, stats_text)
+        bazos_stats = get_market_stats(ad, prices_data)
+        stats_text = format_stats_for_prompt(bazos_stats) if bazos_stats else ""
+        g = ask_gemini(ad, desc, stats_text, use_search=bazos_stats is None)
         if not isinstance(g, dict):
             log("  ✗ Gemini не дал ответ")
             return False
-        g["_ad_price"] = ad["price"]
-        g = apply_median_anchor(g, bazos_stats)
-        apply_python_market_cap(g, bazos_stats)
+        g = finalize_market(ad, g, bazos_stats)
         fp = make_fingerprint(ad, desc=desc)
         ok, reason = check_deal_criteria(ad, g, bazos_stats, full_text=full_text)
         if ok:
@@ -2379,22 +2329,15 @@ def evaluate(conn, ad, sb=None, prices_data=None):
         db_mark(conn, ad["id"], fingerprint=fp)
         return True
 
-    bazos_stats, stats_text = ensure_market_stats(ad, prices_data)
-    if bazos_stats:
-        if bazos_stats.get("online"):
-            log("  📈 Онлайн-медиана: %d Kč (n=%d)" % (bazos_stats["median"], bazos_stats["n"]))
-        else:
-            log("  📈 Bazoš/Sbazar: %s (%d лотов, медиана %d Kč)" % (
-                bazos_stats["key"], bazos_stats["n"], bazos_stats["median"]))
+    bazos_stats = get_market_stats(ad, prices_data)
 
-    g = ask_gemini(ad, desc, stats_text)
+    stats_text = format_stats_for_prompt(bazos_stats) if bazos_stats else ""
+    g = ask_gemini(ad, desc, stats_text, use_search=bazos_stats is None)
     if not isinstance(g, dict):
         log("  ✗ Gemini не дал ответ")
         return False
 
-    g["_ad_price"] = ad["price"]
-    g = apply_median_anchor(g, bazos_stats)
-    apply_python_market_cap(g, bazos_stats)
+    g = finalize_market(ad, g, bazos_stats)
     fp = make_fingerprint(ad, desc=desc or ad.get("snippet", ""))
 
     ok, reason = check_deal_criteria(ad, g, bazos_stats, full_text=full_text)
