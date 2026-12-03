@@ -1771,22 +1771,16 @@ def _throttle_gemini():
     LAST_GEMINI_CALL_TS = time.time()
 
 
-_NO_SEARCH_MODELS = set()    # модели, которые вернули 400 на google_search — дальше без tools
-
-
-def _post_gemini(model, prompt, use_search=False):
+def _post_gemini(model, prompt):
     if _is_model_in_cooldown(model):
         log("  модель %s в cooldown, пропускаю" % model)
         return None, -1
 
     url = GEMINI_URL.format(model=model)
-    search_on = bool(use_search) and model not in _NO_SEARCH_MODELS
-    payload = {"contents": [{"parts": [{"text": prompt}]}]}
-    if search_on:
-        # Google Search grounding; с tools режим responseMimeType=json не используем, JSON разбираем из текста
-        payload["tools"] = [{"google_search": {}}]
-    else:
-        payload["generationConfig"] = {"responseMimeType": "application/json"}
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"responseMimeType": "application/json"},
+    }
     check_time_budget("gemini")
     _throttle_gemini()
     check_time_budget("gemini")
@@ -1813,9 +1807,6 @@ def _post_gemini(model, prompt, use_search=False):
                 data = data[0]
             if not isinstance(data, dict):
                 raise ValueError("ответ не JSON-объект")
-            gm = cand.get("groundingMetadata") or {}
-            data["_grounded"] = bool(search_on and (gm.get("groundingChunks") or gm.get("webSearchQueries")
-                                                    or gm.get("groundingSupports")))
             return data, 200
         except Exception as e:
             log("  модель %s вернула кривой ответ: %s" % (model, e))
@@ -1835,10 +1826,6 @@ def _post_gemini(model, prompt, use_search=False):
         else:
             _set_model_cooldown(model, GEMINI_COOLDOWN_SEC)
         return None, 429
-    if r.status_code == 400 and search_on:
-        log("  модель %s: HTTP 400 на google_search — повторяю без tools" % model)
-        _NO_SEARCH_MODELS.add(model)
-        return _post_gemini(model, prompt, use_search=False)
     if r.status_code in (400, 403, 500, 502, 503, 504):
         log("  модель %s: HTTP %s — %s" % (model, r.status_code, r.text[:150]))
         _set_model_cooldown(model, GEMINI_COOLDOWN_SEC)
@@ -1848,7 +1835,7 @@ def _post_gemini(model, prompt, use_search=False):
     return None, r.status_code
 
 
-def _call_with_fallback(prompt, skip_model=None, use_search=False):
+def _call_with_fallback(prompt, skip_model=None):
     left = _GEMINI_GLOBAL_COOLDOWN_UNTIL[0] - time.time()
     if left > 0:
         log("  ⏸ Gemini на общем cooldown (ещё %d с) — лот проверю в следующий раз" % int(left))
@@ -1861,7 +1848,7 @@ def _call_with_fallback(prompt, skip_model=None, use_search=False):
             continue
         if _is_model_in_cooldown(model):
             continue
-        data, status = _post_gemini(model, prompt, use_search=use_search)
+        data, status = _post_gemini(model, prompt)
         if isinstance(data, dict):
             return data, model
         if status == 429:
@@ -1911,7 +1898,7 @@ Aukro.cz и Sbazar.cz. Сегодня декабрь 2026 года: оценив
 Город / доставка: {city}
 Описание: {desc}
 
-ФАКТИЧЕСКАЯ СТАТИСТИКА ЦЕН BAZOŠ (по такой же модели, если есть):
+ФАКТИЧЕСКАЯ СТАТИСТИКА ЦЕН BAZOŠ (по такой же модели, n >= 3):
 {bazos_stats}
 
 ВАЖНЕЙШЕЕ ПРАВИЛО ПРО «СКАМ» И НИЗКУЮ ЦЕНУ:
@@ -1941,15 +1928,10 @@ Aukro.cz и Sbazar.cz. Сегодня декабрь 2026 года: оценив
 ОЦЕНКА РЫНКА (estimated_market_used_czk):
 - estimated_market_used_czk — ТОЛЬКО реальная типичная («серединная») цена Б/У в Kč на Bazoš/Aukro/Sbazar
   в Чехии на конец 2026 года, а НЕ цена нового товара в магазине.
-- Если дана статистика Bazoš/Sbazar (n >= 3) — опирайся в первую очередь на её МЕДИАНУ по этой конкретной
-  модели (не на минимум и не на максимум). Скорректируй её по состоянию, комплектации (коробка, зарядка,
-  гарантия, чеки) и ревизии/поколению (память, версия, год). НЕ завышай оценку более чем на 10% от
-  медианы. НЕ подмешивай другие модели.
-- Если статистики нет (n < 3): ОБЯЗАТЕЛЬНО используй поиск Google (google_search) по чешским доскам
-  (bazos.cz, sbazar.cz, aukro.cz) и найди реальные текущие объявления б/у именно этой модели в Kč на конец
-  2026 года. КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО угадывать цену по старой памяти. Если ни статистика, ни поиск Google
-  не дали минимум 2 реальных актуальных объявления этой модели с ценой в Kč — ставь
-  estimated_market_used_czk = 0, deal_score = 1, should_notify = false.
+- Опирайся в первую очередь на переданную МЕДИАНУ Bazoš/Sbazar по этой конкретной модели (не на минимум
+  и не на максимум). Скорректируй её по состоянию, комплектации (коробка, зарядка, гарантия, чеки)
+  и ревизии/поколению (память, версия, год). НЕ завышай оценку более чем на 10% от медианы.
+  НЕ подмешивай другие модели и НЕ выдумывай завышенные цены из старой памяти.
 - Для аукциона цена — текущая ставка, финальная может вырасти.
 - Версии только с eSIM (США) и батарея < 85% оценивай на 15–20% дешевле.
 
@@ -2014,18 +1996,17 @@ def sale_info(ad):
     return "Bazoš (обычное объявление)"
 
 
-def ask_gemini(ad, desc, bazos_stats_text="", use_search=False):
+def ask_gemini(ad, desc, bazos_stats_text=""):
     prompt = PROMPT.format(title=ad["title"], price=ad["price"], city=ad["city"] or "?",
                            desc=desc or "(пусто)", sale_info=sale_info(ad),
                            bazos_stats=bazos_stats_text or "нет")
-    g, used = _call_with_fallback(prompt, use_search=use_search)
+    g, used = _call_with_fallback(prompt)
     if not isinstance(g, dict):
         log("  ✗ ни одна модель не ответила")
         return None
     g = _normalize_gemini(g)
-    log("  ответила модель: %s (deal_score=%s, should_notify=%s%s)" % (
-        used, g.get("deal_score"), g.get("should_notify"),
-        ", Google Search" if g.get("_grounded") else ""))
+    log("  ответила модель: %s (deal_score=%s, should_notify=%s)" % (
+        used, g.get("deal_score"), g.get("should_notify")))
     return g
 
 
@@ -2047,31 +2028,30 @@ def apply_median_anchor(g, stats):
 
 def finalize_market(ad, g, stats):
     """Жёсткая проверка рынка после ответа Gemini.
-    1) нет статистики (n < 3) и нет ответа с Google Search -> рынок «из головы» не принимаем (0 / 1 / false);
+    1) нет статистики (n < 3) -> рынок «из головы» не принимаем (0 / 1 / false);
     2) n >= 3: оценка не выше int(медиана * 1.10); скидка считается от скорректированного рынка;
        если цена лота > 72% рынка — should_notify=False."""
     if not isinstance(g, dict):
         return g
-    if stats is None and not g.get("_grounded"):
+    if not stats:
         if int(g.get("estimated_market_used_czk") or 0) > 0:
-            log("  ⛔ нет статистики (n < 3) и нет данных Google Search — рыночную цену Gemini не принимаю")
+            log("  ⛔ нет статистики (n < 3) — рыночную цену Gemini не принимаю")
         g["estimated_market_used_czk"] = 0
         g["deal_score"] = 1
         g["should_notify"] = False
-        g["_blocked"] = "нет подтверждённой рыночной цены (n < 3 и нет данных Google Search)"
+        g["_blocked"] = "недостаточно статистики по модели (n < 3)"
         return g
     g = apply_median_anchor(g, stats)
-    if stats:
-        try:
-            market = int(g.get("estimated_market_used_czk") or 0)
-        except (TypeError, ValueError):
-            market = 0
-        if market > 0 and ad["price"] > market * MEDIAN_MAX_PRICE_RATIO:
-            log("  ⛔ цена %d > %d%% скорректированного рынка (%d Kč) — should_notify=false" % (
-                ad["price"], int(MEDIAN_MAX_PRICE_RATIO * 100), market))
-            g["should_notify"] = False
-            g["_blocked"] = "цена %d > %d%% рынка %d (скорректирован по медиане)" % (
-                ad["price"], int(MEDIAN_MAX_PRICE_RATIO * 100), market)
+    try:
+        market = int(g.get("estimated_market_used_czk") or 0)
+    except (TypeError, ValueError):
+        market = 0
+    if market > 0 and ad["price"] > market * MEDIAN_MAX_PRICE_RATIO:
+        log("  ⛔ цена %d > %d%% скорректированного рынка (%d Kč) — should_notify=false" % (
+            ad["price"], int(MEDIAN_MAX_PRICE_RATIO * 100), market))
+        g["should_notify"] = False
+        g["_blocked"] = "цена %d > %d%% рынка %d (скорректирован по медиане)" % (
+            ad["price"], int(MEDIAN_MAX_PRICE_RATIO * 100), market)
     return g
 
 
@@ -2270,8 +2250,11 @@ def evaluate(conn, ad, sb=None, prices_data=None):
             db_mark(conn, ad["id"], fingerprint=fp)
             return True
         bazos_stats = get_market_stats(ad, prices_data)
-        stats_text = format_stats_for_prompt(bazos_stats) if bazos_stats else ""
-        g = ask_gemini(ad, desc, stats_text, use_search=bazos_stats is None)
+        if not bazos_stats:
+            log("  — пропускаю (недостаточно статистики по модели n < 3)")
+            return False
+        stats_text = format_stats_for_prompt(bazos_stats)
+        g = ask_gemini(ad, desc, stats_text)
         if not isinstance(g, dict):
             log("  ✗ Gemini не дал ответ")
             return False
@@ -2330,9 +2313,12 @@ def evaluate(conn, ad, sb=None, prices_data=None):
         return True
 
     bazos_stats = get_market_stats(ad, prices_data)
+    if not bazos_stats:
+        log("  — пропускаю (недостаточно статистики по модели n < 3)")
+        return False
 
-    stats_text = format_stats_for_prompt(bazos_stats) if bazos_stats else ""
-    g = ask_gemini(ad, desc, stats_text, use_search=bazos_stats is None)
+    stats_text = format_stats_for_prompt(bazos_stats)
+    g = ask_gemini(ad, desc, stats_text)
     if not isinstance(g, dict):
         log("  ✗ Gemini не дал ответ")
         return False
