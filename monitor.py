@@ -14,6 +14,7 @@ import re
 import sqlite3
 import statistics
 import time
+import unicodedata
 from datetime import datetime, timezone
 from urllib.parse import urljoin, urlparse, quote_plus, quote
 
@@ -88,12 +89,18 @@ ACCESSORY_BUNDLE_PHRASES = [
 
 # Железные маркеры мошенничества в тексте (применяются вместе с «аномально низкой ценой»)
 SCAM_CONTACT_PHRASES = [
-    "nevolat", "nevolat!", "nevolat.",
-    "jen email", "jen e-mail", "pouze email", "pouze e-mail",
-    "pouze na mail", "jen mail", "pište na mail", "pisete na mail",
-    "pište na email", "pisete na email",
-    "jen sms", "pouze sms",
-    "whatsapp", "viber",
+    # запрет звонков / только SMS
+    "nevolat", "nevolat!", "nevolat.", "jen sms", "pouze sms",
+    # «только email» и «пишите на почту» (включая вежливые формулировки)
+    "jen email", "jen e-mail", "pouze email", "pouze e-mail", "pouze na mail", "jen mail",
+    "pište na mail", "pisete na mail", "pište na email", "pisete na email", "pište na e-mail",
+    "napište na mail", "napište na email", "napište na e-mail",
+    "ozvěte se na email", "ozvěte se na e-mail", "ozvěte se na mail",
+    "kontaktujte e-mailem", "kontaktujte emailem",
+    "kontaktujte mě e-mailem", "kontaktujte mě emailem",
+    "kontaktovat emailem", "kontaktovat e-mailem",
+    # мессенджеры
+    "whatsapp", "viber", "telegram",
 ]
 SCAM_COPY_WORDS = ["replika", "1:1", "klon", "aaa", "fake", "napodobenina", "kopie"]
 SCAM_PREPAY_PHRASES = [
@@ -1199,16 +1206,26 @@ def aukro_diag(r):
 
 
 # ------------------------------ SBAZAR (JSON API) -----------------
+SDN_RESIZE_PARAMS = "fl=res,800,600,3|jpg,80"
+
+
+def _sbazar_resize(url):
+    """Картинки sdn.cz без параметров ресайза Telegram часто не может скачать — добавляем ?fl=res,800,600,3|jpg,80."""
+    if isinstance(url, str) and "sdn.cz" in url and "fl=" not in url:
+        url += ("&" if "?" in url else "?") + SDN_RESIZE_PARAMS
+    return url
+
+
 def _sbazar_img(src):
     if not isinstance(src, str) or not src.strip():
         return None
     src = src.strip()
     if src.startswith("//"):
-        return "https:" + src
+        return _sbazar_resize("https:" + src)
     if src.startswith("http"):
-        return src
+        return _sbazar_resize(src)
     if src.startswith("/"):
-        return urljoin(SBAZAR_BASE, src)
+        return _sbazar_resize(urljoin(SBAZAR_BASE, src))
     return None
 
 
@@ -1463,6 +1480,10 @@ def hard_prefilter(ad, keyword=None):
     if m:
         return False, "стоп-слово «%s»" % m.group(0)
 
+    contact_hit = find_contact_scam(text_l)
+    if contact_hit:
+        return False, "увод на email/мессенджер «%s»" % contact_hit
+
     is_bundle = _title_is_bundle(title_l)
     if not is_bundle:
         m = _TITLE_STOP_RE.search(title_l)
@@ -1480,6 +1501,33 @@ def hard_prefilter(ad, keyword=None):
 
 
 # ---------------- АНТИ-СКАМ (по тексту объявления) -----------------
+def _norm_contact(s):
+    """Нормализация для поиска фраз: регистр, без диакритики, «e-mail» -> «email», пробелы схлопнуты."""
+    s = unicodedata.normalize("NFKD", (s or "").lower())
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    s = s.replace("e-mail", "email")
+    return re.sub(r"\s+", " ", s)
+
+
+_SCAM_CONTACT_NORM = []
+for _w in SCAM_CONTACT_PHRASES:
+    _n = _norm_contact(_w).strip(" !.")
+    if _n and _n not in [x for x, _ in _SCAM_CONTACT_NORM]:
+        _SCAM_CONTACT_NORM.append((_n, _w))
+
+
+def find_contact_scam(text):
+    """Просьба писать на почту / в мессенджер / не звонить в заголовке или описании.
+    Возвращает найденную фразу или None. Лот с такой фразой не уходит в Telegram."""
+    if not text:
+        return None
+    t = _norm_contact(text)
+    for norm, original in _SCAM_CONTACT_NORM:
+        if norm in t:
+            return original
+    return None
+
+
 def detect_hard_scam(text):
     """Возвращает причину, если в тексте есть железные маркеры мошенничества/копии, иначе None."""
     if not text:
@@ -1488,9 +1536,9 @@ def detect_hard_scam(text):
     for w in SCAM_COPY_WORDS:
         if w in t:
             return "явная копия/реплика «%s»" % w
-    for w in SCAM_CONTACT_PHRASES:
-        if w in t:
-            return "увод с площадки / запрет звонков «%s»" % w
+    hit = find_contact_scam(text)
+    if hit:
+        return "увод на email/мессенджер или запрет звонков «%s»" % hit
     for w in SCAM_PREPAY_PHRASES:
         if w in t:
             return "требование предоплаты/только пересылка «%s»" % w
@@ -1723,11 +1771,19 @@ Aukro.cz и Sbazar.cz. Сейчас 2026 год, оценивай актуаль
 - Красивое рекламное описание, сгенерированное через ИИ, — НЕ признак скама.
 - Требуем СТРОГО железные маркеры мошенничества, чтобы выставить should_notify=false:
   * Явная копия/реплика: слова «replika», «1:1», «klon», «aaa», «fake», «napodobenina».
-  * Увод с площадки / запрет звонков при низкой цене: «nevolat», «jen email», «pouze email»,
-    «pouze na mail», «jen mail», «pište na mail», «whatsapp», «jen sms», «pouze sms», «viber».
+  * Увод с площадки / запрет звонков / просьба писать на почту или в мессенджер — в том числе
+    ВЕЖЛИВЫЕ формулировки («V případě zájmu mě kontaktujte e-mailem»):
+    «kontaktujte e-mailem», «kontaktujte emailem», «kontaktujte mě e-mailem», «kontaktujte mě emailem»,
+    «kontaktovat emailem», «kontaktovat e-mailem», «pište na email», «pište na e-mail», «pište na mail»,
+    «napište na email», «napište na e-mail», «napište na mail», «ozvěte se na email», «ozvěte se na mail»,
+    «jen email», «pouze email», «pouze na mail», «jen mail», «whatsapp», «viber», «telegram»,
+    «nevolat», «jen sms», «pouze sms».
   * Явное требование предоплаты / только пересылка при подозрительно низкой цене:
     «platba předem», «předplatba», «pouze zásilkovna», «pouze poštou», «jsem v zahraničí»,
     «pošlu kurýrem», «osobní předání není možné».
+- ЖЁСТКОЕ ПРАВИЛО: если цена ниже рынка и в заголовке или описании есть просьба писать на почту
+  или в мессенджер (любая фраза из списка выше, даже вежливая) — ВСЕГДА should_notify=false,
+  deal_score не выше 3, а summary_ru начинай с «⚠️ Возможен скам: увод на email/мессенджер. ».
 - Если НИ ОДНОГО железного маркера нет — ставь should_notify=true (при прочих условиях),
   а в summary_ru добавь пометку «⚠️ Низкая цена — проверить при встрече», чтобы пользователь знал.
 
@@ -1916,6 +1972,48 @@ def tg_text(text):
                                   "disable_web_page_preview": "false"})
 
 
+def _photo_referer(ad):
+    src = (ad or {}).get("source")
+    if src == "bazos":
+        return "https://www.bazos.cz/"
+    if src == "aukro":
+        return "https://aukro.cz/"
+    return SBAZAR_BASE
+
+
+def tg_send_photo_file(ad, photo_url, caption):
+    """Скачивает картинку локально и отправляет в Telegram файлом (sendPhoto + multipart).
+    True — только если Telegram ответил 200; любая неудача -> False (вызывающий шлёт текст)."""
+    check_time_budget("telegram_photo")
+    try:
+        resp = requests.get(photo_url, headers={"User-Agent": HEADERS["User-Agent"],
+                                                "Referer": _photo_referer(ad)}, timeout=10)
+    except Exception as e:
+        log("  фото: не скачалось (%s)" % type(e).__name__)
+        return False
+    if resp.status_code != 200 or not resp.content:
+        log("  фото: HTTP %s при скачивании" % resp.status_code)
+        return False
+    ctype = (resp.headers.get("Content-Type") or "").lower()
+    if ctype and not ctype.startswith("image/"):
+        log("  фото: ответ не картинка (%s)" % ctype[:40])
+        return False
+    if len(resp.content) > 9 * 1024 * 1024:
+        log("  фото: файл слишком большой для Telegram")
+        return False
+    url = "https://api.telegram.org/bot%s/sendPhoto" % TELEGRAM_BOT_TOKEN
+    try:
+        r = requests.post(url, data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption},
+                          files={"photo": ("photo.jpg", resp.content)}, timeout=20)
+    except Exception as e:
+        log("Telegram sendPhoto: ошибка сети (%s)" % type(e).__name__)
+        return False
+    if r.status_code != 200:
+        log("Telegram sendPhoto: HTTP %s %s" % (r.status_code, r.text[:200]))
+        return False
+    return True
+
+
 def tg_header(ad):
     if ad.get("source") == "aukro":
         if ad.get("sale_type") == "auction":
@@ -1944,10 +2042,9 @@ def tg_deal(ad, g, photo, bazos_stats=None, low_price_warn=False):
         tg_header(ad), ad["price"], market, saving, round(saving * 100 / market) if market else 0,
         g.get("deal_score"), ad["city"] or "—", extra, g.get("summary_ru", ""), ad["url"], warn)
     if photo:
-        ok = tg_api("sendPhoto", {"chat_id": TELEGRAM_CHAT_ID, "photo": photo,
-                                  "caption": text[:1000]})
-        if ok:
+        if tg_send_photo_file(ad, photo, text[:1000]):
             return True
+        log("  sendPhoto не удался — отправляю то же сообщение текстом (sendMessage)")
     return tg_text(text)
 
 
