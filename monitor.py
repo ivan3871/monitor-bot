@@ -160,7 +160,7 @@ MEDIAN_MAX_PRICE_RATIO = 0.72   # при n >= 3: цена лота выше 72% 
 # --- Живая статистика цен по модели (если в bazos_prices.json n < 3) ---
 LIVE_STATS_ENABLED = True
 LIVE_STATS_MIN_PRICE_CZK = 2000      # дешевле — скорее аксессуар, живой поиск не запускаем
-LIVE_MAX_QUERIES_PER_RUN = 8         # потолок живых поисков за прогон (бережём лимит 300 с)
+LIVE_MAX_QUERIES_PER_RUN = 15        # потолок живых поисков за прогон (бережём лимит 300 с)
 LIVE_SBAZAR_LIMIT = 20               # сколько объявлений брать со Sbazar API (phrase=...)
 LIVE_CLUSTER_MIN_RATIO = 0.35        # цены ниже 35% медианы кластера — мусор/чехлы/скам
 LIVE_QUERIED = set()                 # модели, по которым живой поиск уже был в этом прогоне
@@ -382,6 +382,9 @@ def extract_model_signature(title):
         return None
     t = title.lower()
     t = re.sub(r"[^\w\s]+", " ", t, flags=re.UNICODE)
+    # Разделяем слитные номера моделей и модификаторов: 17pro -> 17 pro, 16pm -> 16 pro max
+    t = re.sub(r"\b(\d{1,2})pm\b", r"\1 pro max", t)
+    t = re.sub(r"\b(\d{1,2})(pro|max|plus|mini|ultra|air)\b", r"\1 \2", t)
 
     device = None
     for pat, name in DEVICE_PATTERNS:
@@ -422,6 +425,9 @@ def extract_model_signature(title):
             if w in (device.split()[0], "watch", "iwatch"):
                 for j in range(i + 1, min(i + 4, len(words))):
                     if re.fullmatch(r"\d{1,4}", words[j]):
+                        nxt = words[j + 1] if j + 1 < len(words) else ""
+                        if nxt in ("gb", "tb", "g", "t"):
+                            continue
                         model = words[j]
                         break
                 break
