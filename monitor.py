@@ -411,6 +411,15 @@ def extract_model_signature(title):
         if w in ("mini", "avata", "mavic", "series", "rtx", "gtx", "rx", "quest") and i + 1 < len(words) and re.fullmatch(r"\d{1,4}|[xs]", words[i + 1]):
             mods.add("%s %s" % (w, words[i + 1]))
 
+    # Если в заголовке продаётся комплект из нескольких разных устройств (например, Quest 3 + Quest 2),
+    # не формируем сигнатуру, чтобы не портить статистику и живой поиск
+    if re.search(r"\bquest\s*3\b", t) and re.search(r"\bquest\s*2\b", t):
+        return None
+    if re.search(r"\b(?:ps5|playstation\s*5)\b", t) and re.search(r"\bxbox\b", t):
+        return None
+    if re.search(r"\b(?:rtx|gtx|rx)\s*\d{3,4}\b", t) and "podobn" in t:
+        return None
+
     if device in ("macbook", "ipad", "mac mini", "imac"):
         cm = APPLE_CHIP_RE.search(t)
         if cm:
@@ -631,11 +640,19 @@ def lookup_price_stats(title, data):
 
 
 def _model_query(sig):
-    """Поисковый запрос по сигнатуре модели: «iphone 16 pro 128»."""
-    parts = [sig["device"], sig["model"]]
-    parts += sorted(m for m in sig["mods"] if m != sig["device"])
+    """Поисковый запрос по сигнатуре модели: «iphone 16 pro 128» без дублей слов."""
+    base = "%s %s" % (sig["device"], sig["model"])
+    seen = set(base.lower().split())
+    parts = [base]
+    for m in sorted(sig["mods"]):
+        tokens = [tok for tok in m.lower().split() if tok not in seen]
+        if tokens:
+            seen.update(tokens)
+            parts.append(" ".join(tokens))
     if sig.get("storage"):
-        parts.append(re.sub(r"[a-z]+$", "", sig["storage"]))
+        st = re.sub(r"[a-z]+$", "", sig["storage"])
+        if st and st not in seen:
+            parts.append(st)
     return re.sub(r"\s+", " ", " ".join(parts)).strip()
 
 
