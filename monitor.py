@@ -484,6 +484,14 @@ def extract_model_signature(title):
         m2 = re.search(r"\bquest\s*(\d+s?)\b", t)
         if m2:
             model = m2.group(1)
+    elif device == "dyson":
+        m2 = re.search(r"\bv\s*(\d{1,2})\b", t)
+        if m2:
+            model = "v%s" % m2.group(1)
+        elif "airwrap" in t:
+            model = "airwrap"
+        elif "supersonic" in t:
+            model = "supersonic"
     else:
         if numbers:
             model = str(numbers[0][1])
@@ -1650,6 +1658,10 @@ _NON_DEVICE_KEYWORDS = [
     "oblečení", "obleceni", "tričko", "tricko", "bunda", "kalhoty", "boty",
     "hračka", "hracka", "hračky", "hracky", "panenka", "lego",
     "byt", "dům", "dum", "pozemek", "nemovitost", "pronájem bytu",
+    "hyundai", "škoda", "skoda", "volkswagen", "bmw", "audi", "mercedes",
+    "ford", "toyota", "peugeot", "renault", "citroen", "fiat", "opel",
+    "kia", "mazda", "honda", "suzuki", "volvo", "mini cooper", "mini paceman",
+    "čtyřkolka", "ctyrkolka", "ccm", "t-gdi", "tdi",
 ]
 
 
