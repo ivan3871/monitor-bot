@@ -369,11 +369,12 @@ DEVICE_PATTERNS = [
 ]
 
 MOD_WORDS = {
-    "pro", "max", "plus", "mini", "ultra", "slim", "digital", "oled", "se", "air", "lite",
-    "gt", "ti", "super", "xt", "xr", "xs",
+    "pro", "max", "plus", "mini", "ultra", "slim", "digital", "oled", "lcd", "se", "air", "lite",
+    "gt", "ti", "super", "xt", "xr", "xs", "solar", "sapphire", "amoled",
 }
 
 STORAGE_RE = re.compile(r"\b(\d{2,4})\s*(gb|g|tb|t)\b", re.I)
+RAM_SSD_PAIR_RE = re.compile(r"\b(\d{1,2})\s*/\s*(128|256|512|1000|1024|2000|2048)\b")
 APPLE_CHIP_RE = re.compile(r"\b(m[1-5])(?:\s*(pro|max|ultra))?\b", re.I)
 
 
@@ -381,10 +382,16 @@ def extract_model_signature(title):
     if not title:
         return None
     t = title.lower()
+    # Убираем из заголовка встроенную цену ("12 990 Kč"), даты ("05/26") и пары ОЗУ/SSD ("8/256")
+    t = re.sub(r"\b\d{1,3}(?:[\s\u00a0.]\d{3})+\s*(?:kč|kc|czk)?\b", " ", t, flags=re.I)
+    t = re.sub(r"\b\d{1,2}\s*/\s*2[0-9]\b", " ", t)
+    ram_ssd = RAM_SSD_PAIR_RE.search(t)
+    t = RAM_SSD_PAIR_RE.sub(lambda m: " %sgb " % m.group(2), t)
+
     t = re.sub(r"[^\w\s]+", " ", t, flags=re.UNICODE)
     # Разделяем слитные номера моделей и модификаторов: 17pro -> 17 pro, 16pm -> 16 pro max
     t = re.sub(r"\b(\d{1,2})pm\b", r"\1 pro max", t)
-    t = re.sub(r"\b(\d{1,2})(pro|max|plus|mini|ultra|air)\b", r"\1 \2", t)
+    t = re.sub(r"\b(\d{1,2})(pro|max|plus|mini|ultra|air|s)\b", r"\1 \2", t)
 
     device = None
     for pat, name in DEVICE_PATTERNS:
@@ -399,11 +406,18 @@ def extract_model_signature(title):
     if m:
         num, unit = m.group(1), m.group(2).lower()
         storage = ("%stb" % num) if unit.startswith("t") else ("%sgb" % num)
+    elif ram_ssd:
+        storage = "%sgb" % ram_ssd.group(2)
 
     words = t.split()
     mods = set()
     numbers = []
     for i, w in enumerate(words):
+        # Не считаем «pro» из чешского предлога «pro» (например, «vhodné pro GTA 6», «pro děti»)
+        if w == "pro" and i > 0 and words[i - 1] in ("vhodne", "vhodné", "urceno", "určeno", "ideální", "idealni", "baterie", "kryt", "obal"):
+            continue
+        if w == "pro" and i + 1 < len(words) and words[i + 1] in ("gta", "deti", "děti", "zacatecniky", "začátečníky", "dji", "iphone", "ipad", "macbook", "ps5", "xbox", "switch"):
+            continue
         if w in MOD_WORDS:
             mods.add(w)
         if re.fullmatch(r"\d{1,4}", w):
@@ -429,7 +443,18 @@ def extract_model_signature(title):
             mods.add(chip)
 
     model = None
-    if device in ("iphone", "ipad", "apple watch", "macbook", "imac"):
+    if device == "macbook":
+        # Для MacBook ключевой идентификатор — M-чип (m1, m2, m3 pro...) или год выпуска (2019..2026)
+        cm = APPLE_CHIP_RE.search(t)
+        if cm:
+            model = cm.group(1).lower()
+            if cm.group(2):
+                model = "%s %s" % (model, cm.group(2).lower())
+        else:
+            ym = re.search(r"\b(201[5-9]|202[0-6])\b", t)
+            if ym:
+                model = ym.group(1)
+    elif device in ("iphone", "ipad", "apple watch", "imac"):
         for i, w in enumerate(words):
             if w in (device.split()[0], "watch", "iwatch"):
                 for j in range(i + 1, min(i + 4, len(words))):
@@ -445,6 +470,11 @@ def extract_model_signature(title):
                 model = "ultra"
             elif "se" in mods:
                 model = "se"
+    elif device == "steam deck":
+        if "oled" in mods:
+            model = "oled"
+        elif "lcd" in mods or storage in ("64gb", "256gb", "512gb"):
+            model = "lcd"
     elif device == "airpods":
         m2 = re.search(r"\bairpods\s*(?:pro|max)?\s*([1-4])\b", t)
         if m2:
@@ -472,25 +502,30 @@ def extract_model_signature(title):
     elif device == "xbox":
         m2 = re.search(r"\bseries\s*([xs])\b", t)
         if m2:
-            model = m2.group(1)
+            model = "series %s" % m2.group(1)
     elif device == "dji":
-        m2 = re.search(r"\b(mini|avata|mavic|air)\s*(\d)\b", t)
+        m2 = re.search(r"\b(mini|avata|mavic|air|flip|neo|osmo|pocket|action)\s*(\d{1,3})?\b", t)
         if m2:
-            model = "%s %s" % (m2.group(1), m2.group(2))
+            model = ("%s %s" % (m2.group(1), m2.group(2) or "")).strip()
         else:
             m3 = re.search(r"\b(\d)\b", t)
             if m3:
                 model = m3.group(1)
+    elif device in ("meta quest", "oculus"):
+        m2 = re.search(r"\bquest\s*(\d+s?)\b", t)
+        if m2:
+            device = "meta quest"
+            model = m2.group(1)
+    elif device == "garmin":
+        m2 = re.search(r"\b(fenix|epix|forerunner|venu|instinct|tactix|approach|vivoactive)\s*(?:pro\s*)?(?:gen\s*)?(\d{1,3}[xs]?)\b", t)
+        if m2:
+            model = "%s %s" % (m2.group(1), m2.group(2))
     elif device == "insta360":
         m2 = re.search(r"\b(x[2-5]|ace\s*(?:pro\s*)?\d|go\s*\d(?:s)?|one\s*(?:rs|r|x\d?))\b", t)
         if m2:
             model = re.sub(r"\s+", " ", m2.group(1)).strip()
     elif device in ("rtx", "gtx", "radeon"):
         m2 = re.search(r"\b(?:rtx|gtx|radeon\s*rx?)\s*(\d{3,4})\b", t)
-        if m2:
-            model = m2.group(1)
-    elif device == "meta quest":
-        m2 = re.search(r"\bquest\s*(\d+s?)\b", t)
         if m2:
             model = m2.group(1)
     elif device == "dyson":
@@ -501,6 +536,8 @@ def extract_model_signature(title):
             model = "airwrap"
         elif "supersonic" in t:
             model = "supersonic"
+        elif "airstrait" in t:
+            model = "airstrait"
     else:
         if numbers:
             model = str(numbers[0][1])
@@ -525,7 +562,7 @@ def signature_key(sig):
 
 # ---------------------- СТАТИСТИКА ЦЕН BAZOŠ ----------------------
 def _sanitize_loaded_prices(data):
-    """Одноразовая очистка устаревших смешанных ключей (insta360 с голой цифрой, macbook без M-чипа)."""
+    """Одноразовая очистка устаревших смешанных ключей (insta360 с голой цифрой, macbook без M-чипа/года)."""
     if not isinstance(data, dict):
         return {}, 0
     removed = 0
@@ -537,7 +574,7 @@ def _sanitize_loaded_prices(data):
         if dev == "insta360" and re.fullmatch(r"\d+", mod):
             data.pop(k, None)
             removed += 1
-        elif dev == "macbook" and not re.search(r"\bm[1-5]\b", mods):
+        elif dev == "macbook" and not (re.search(r"\bm[1-5]\b", mod) or re.fullmatch(r"20\d{2}", mod)):
             data.pop(k, None)
             removed += 1
     return data, removed
@@ -627,9 +664,16 @@ def lookup_price_stats(title, data):
                     if isinstance(e, dict) and isinstance(e.get("price"), int) and e["price"] >= MIN_PRICE_CZK)
     if len(prices) < PRICES_STATS_MIN_SAMPLES:
         return None, key, prices
+    # При малой выборке (3..5 лотов) берём консервативный 35-й перцентиль вместо медианы,
+    # чтобы 1-2 завышенных объявления от магазинов/перекупов не раздували «рынок»
+    if len(prices) < 6:
+        ref_price = prices[int((len(prices) - 1) * 0.35)]
+    else:
+        ref_price = int(statistics.median(prices))
     return {
         "n": len(prices),
-        "median": int(statistics.median(prices)),
+        "median": ref_price,
+        "raw_median": int(statistics.median(prices)),
         "min": prices[0],
         "max": prices[-1],
         "p25": prices[int(len(prices) * 0.25)],
@@ -2033,6 +2077,9 @@ Aukro.cz и Sbazar.cz. Сегодня декабрь 2026 года: оценив
   и не на максимум). Скорректируй её по состоянию, комплектации (коробка, зарядка, гарантия, чеки)
   и ревизии/поколению (память, версия, год). НЕ завышай оценку более чем на 10% от медианы.
   НЕ подмешивай другие модели и НЕ выдумывай завышенные цены из старой памяти.
+- Для старых базовых iPhone (конец 2026 года, не Pro/Pro Max): реальный б/у рынок в Чехии —
+  iPhone 11 ~ 2 500–3 500 Kč, iPhone 12 ~ 3 500–4 800 Kč, iPhone 13 ~ 5 000–6 500 Kč.
+  Если статистика по такому телефону дала завышенную цифру — приземляй оценку к реальному рынку 2026 года.
 - Для аукциона цена — текущая ставка, финальная может вырасти.
 - Версии только с eSIM (США) и батарея < 85% оценивай на 15–20% дешевле.
 
