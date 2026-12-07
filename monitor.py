@@ -160,7 +160,7 @@ MEDIAN_MAX_PRICE_RATIO = 0.72   # при n >= 3: цена лота выше 72% 
 # --- Живая статистика цен по модели (если в bazos_prices.json n < 3) ---
 LIVE_STATS_ENABLED = True
 LIVE_STATS_MIN_PRICE_CZK = 2000      # дешевле — скорее аксессуар, живой поиск не запускаем
-LIVE_MAX_QUERIES_PER_RUN = 15        # потолок живых поисков за прогон (бережём лимит 300 с)
+LIVE_MAX_QUERIES_PER_RUN = 25        # потолок живых поисков за прогон (бережём лимит 300 с)
 LIVE_SBAZAR_LIMIT = 20               # сколько объявлений брать со Sbazar API (phrase=...)
 LIVE_CLUSTER_MIN_RATIO = 0.35        # цены ниже 35% медианы кластера — мусор/чехлы/скам
 LIVE_QUERIED = set()                 # модели, по которым живой поиск уже был в этом прогоне
@@ -343,7 +343,9 @@ DEVICE_PATTERNS = [
     (r"\bmac\s*mini\b", "mac mini"),
     (r"\bimac\b", "imac"),
     (r"\bairpods\s*(pro|max)?\b", "airpods"),
-    (r"\b(?:apple\s*|i)?watch\s*(se|ultra|series)?\b", "apple watch"),
+    (r"\bgalaxy\s*watch\b", "galaxy watch"),
+    (r"\bgarmin\b", "garmin"),
+    (r"\b(?:apple\s*|i)watch\s*(se|ultra|series)?\b", "apple watch"),
     (r"(?<!\bpro\s)(?<!\bna\s)\bplaystation\s*(5|4|3|2)?\b|(?<!\bpro\s)(?<!\bna\s)\bps\s*([5432])\b", "playstation"),
     (r"\bxbox\s*(series\s*[xs]|one|360)?\b", "xbox"),
     (r"\bnintendo\s*switch\b|\bswitch\b", "nintendo switch"),
@@ -362,7 +364,6 @@ DEVICE_PATTERNS = [
     (r"\bnikon\b", "nikon"),
     (r"\bmeta\s*quest\b", "meta quest"),
     (r"\boculus\b", "oculus"),
-    (r"\bgarmin\b", "garmin"),
     (r"\bray-?\s*ban\b", "ray-ban"),
     (r"\bprojektor\b", "projektor"),
     (r"\bdyson\b", "dyson"),
@@ -402,10 +403,16 @@ def extract_model_signature(title):
         return None
 
     storage = None
-    m = STORAGE_RE.search(t)
-    if m:
-        num, unit = m.group(1), m.group(2).lower()
-        storage = ("%stb" % num) if unit.startswith("t") else ("%sgb" % num)
+    storage_candidates = []
+    for m in STORAGE_RE.finditer(t):
+        num, unit = int(m.group(1)), m.group(2).lower()
+        val_gb = num * 1024 if unit.startswith("t") else num
+        label = ("%stb" % num) if unit.startswith("t") else ("%sgb" % num)
+        storage_candidates.append((val_gb, label))
+    if storage_candidates:
+        # Берём максимальный объём (чтобы 256GB SSD выигрывал у 16GB RAM)
+        storage_candidates.sort(key=lambda x: x[0], reverse=True)
+        storage = storage_candidates[0][1]
     elif ram_ssd:
         storage = "%sgb" % ram_ssd.group(2)
 
@@ -422,7 +429,7 @@ def extract_model_signature(title):
             mods.add(w)
         if re.fullmatch(r"\d{1,4}", w):
             numbers.append((i, int(w)))
-        if w in ("mini", "avata", "mavic", "series", "rtx", "gtx", "rx", "quest") and i + 1 < len(words) and re.fullmatch(r"\d{1,4}|[xs]", words[i + 1]):
+        if w in ("mini", "avata", "mavic", "series", "rtx", "gtx", "rx") and i + 1 < len(words) and re.fullmatch(r"\d{1,4}|[xs]", words[i + 1]):
             mods.add("%s %s" % (w, words[i + 1]))
 
     # Если в заголовке продаётся комплект из нескольких разных устройств (например, Quest 3 + Quest 2),
@@ -454,7 +461,7 @@ def extract_model_signature(title):
             ym = re.search(r"\b(201[5-9]|202[0-6])\b", t)
             if ym:
                 model = ym.group(1)
-    elif device in ("iphone", "ipad", "apple watch", "imac"):
+    elif device in ("iphone", "ipad", "apple watch", "galaxy watch", "imac"):
         for i, w in enumerate(words):
             if w in (device.split()[0], "watch", "iwatch"):
                 for j in range(i + 1, min(i + 4, len(words))):
@@ -512,10 +519,12 @@ def extract_model_signature(title):
             if m3:
                 model = m3.group(1)
     elif device in ("meta quest", "oculus"):
-        m2 = re.search(r"\bquest\s*(\d+s?)\b", t)
+        m2 = re.search(r"\bquest\s*(\d+)(?:\s*s\b)?", t)
         if m2:
             device = "meta quest"
-            model = m2.group(1)
+            is_s = bool(re.search(r"\bquest\s*" + re.escape(m2.group(1)) + r"\s*s\b", t))
+            model = m2.group(1) + ("s" if is_s else "")
+            mods.discard("s")
     elif device == "garmin":
         m2 = re.search(r"\b(fenix|epix|forerunner|venu|instinct|tactix|approach|vivoactive)\s*(?:pro\s*)?(?:gen\s*)?(\d{1,3}[xs]?)\b", t)
         if m2:
@@ -1725,6 +1734,11 @@ _NON_DEVICE_KEYWORDS = [
     "čtyřkolka", "ctyrkolka", "ccm", "t-gdi", "tdi",
 ]
 
+_NON_DEVICE_RE = re.compile(
+    r"(?<!\w)(?:" + "|".join(re.escape(w) for w in sorted(_NON_DEVICE_KEYWORDS, key=len, reverse=True)) + r")(?!\w)",
+    re.I,
+)
+
 
 def _title_is_bundle(title_l):
     for p in ACCESSORY_BUNDLE_PHRASES:
@@ -1769,9 +1783,9 @@ def hard_prefilter(ad, keyword=None):
         if m:
             return False, "аксессуар в заголовке «%s»" % m.group(0)
 
-    for w in _NON_DEVICE_KEYWORDS:
-        if w in title_l:
-            return False, "нерелевантный товар «%s»" % w
+    m = _NON_DEVICE_RE.search(title_l)
+    if m:
+        return False, "нерелевантный товар «%s»" % m.group(0)
 
     if USE_LIQUID_PREFILTER and not any(k in title_l for k in LIQUID_KEYWORDS):
         return False, "нет ликвидных ключевых слов в названии"
