@@ -425,6 +425,9 @@ def extract_model_signature(title):
             continue
         if w == "pro" and i + 1 < len(words) and words[i + 1] in ("gta", "deti", "děti", "zacatecniky", "začátečníky", "dji", "iphone", "ipad", "macbook", "ps5", "xbox", "switch"):
             continue
+        # «se» является модификацией только у iPhone / Apple Watch, иначе это чешский предлог («se zárukou»)
+        if w == "se" and device not in ("iphone", "apple watch"):
+            continue
         if w in MOD_WORDS:
             mods.add(w)
         if re.fullmatch(r"\d{1,4}", w):
@@ -692,10 +695,13 @@ def lookup_price_stats(title, data):
     }, key, prices
 
 
+_QUERY_SKIP_MODS = {"amoled", "sapphire", "solar"}
+
+
 def _model_query(sig):
-    """Поисковый запрос по сигнатуре модели: «iphone 16 pro 128» без дублей слов."""
+    """Поисковый запрос по сигнатуре модели: «iphone 16 pro 128» без дублей и маркетинговых слов."""
     base = "%s %s" % (sig["device"], sig["model"])
-    seen = set(base.lower().split())
+    seen = set(base.lower().split()) | _QUERY_SKIP_MODS
     parts = [base]
     for m in sorted(sig["mods"]):
         tokens = [tok for tok in m.lower().split() if tok not in seen]
