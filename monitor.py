@@ -6,6 +6,7 @@ monitor.py — мониторинг Bazoš.cz, Sbazar.cz и Aukro.cz + оцен�
 Запуск (a-Shell):  pip install requests beautifulsoup4   затем   python monitor.py
 """
 
+import argparse
 import hashlib
 import json
 import os
@@ -13,6 +14,7 @@ import random
 import re
 import sqlite3
 import statistics
+import sys
 import time
 import unicodedata
 from datetime import datetime, timezone
@@ -28,6 +30,7 @@ except ImportError:
 
 # ============================ НАСТРОЙКИ ============================
 MAX_RUNTIME_SECONDS = 300
+DRY_RUN = False
 REQUEST_TIMEOUT = 9
 GEMINI_TIMEOUT = 12
 GEMINI_COOLDOWN_SEC = 18
@@ -65,7 +68,7 @@ MIN_PRICE_CZK = 1500
 HARD_STOP_WORDS = [
     "poptávám", "poptavka", "koupím", "koupim", "sháním", "shanim",
     "pronájem", "pronajem", "půjčím", "pujcim",
-    "na díly", "na dily", "náhradní díly", "nahradni dily",
+    "na díly", "na dily", "náhradní díly", "nahradni díly",
     "nefunkční", "nefunkcni", "rozbitý", "rozbity",
     "prasklý", "praskly", "poškozený", "poskozeny",
     "blokovaný", "blokovany", "mdm",
@@ -198,12 +201,16 @@ LIQUID_KEYWORDS = [
     "ray-ban", "rayban", "meta", "quest", "oculus", "garmin", "projektor", "dyson",
 ]
 
-PRICES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bazos_prices.json")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+PRICES_PATH = os.path.join(BASE_DIR, "bazos_prices.json")
 PRICES_MAX_PER_KEY = 40
 PRICES_MAX_KEYS = 5000
 PRICES_STATS_MIN_SAMPLES = 3
 
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bazos_seen.db")
+DB_PATH = os.path.join(BASE_DIR, "bazos_seen.db")
+LAST_RUN_LOG_PATH = os.path.join(BASE_DIR, "last_run.log")
+LAST_RUN_LOG_MAX_LINES = 250
+_RUN_LOG_LINES = []
 
 FIRST_RUN_TEST_COUNT = 2
 FINGERPRINT_WINDOW_DAYS = 14
@@ -239,7 +246,23 @@ class TimeBudgetExceeded(Exception):
 
 def log(msg):
     elapsed = int(time.time() - RUN_START_TS)
-    print("[%s +%ds] %s" % (datetime.now().strftime("%H:%M:%S"), elapsed, msg), flush=True)
+    line = "[%s +%ds] %s" % (datetime.now().strftime("%H:%M:%S"), elapsed, msg)
+    print(line, flush=True)
+    _RUN_LOG_LINES.append(line)
+    if len(_RUN_LOG_LINES) > LAST_RUN_LOG_MAX_LINES:
+        del _RUN_LOG_LINES[:len(_RUN_LOG_LINES) - LAST_RUN_LOG_MAX_LINES]
+
+
+def flush_run_log():
+    if DRY_RUN:
+        return
+    try:
+        tmp = LAST_RUN_LOG_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write("\n".join(_RUN_LOG_LINES) + ("\n" if _RUN_LOG_LINES else ""))
+        os.replace(tmp, LAST_RUN_LOG_PATH)
+    except Exception as e:
+        print("⚠ не удалось записать %s: %s" % (LAST_RUN_LOG_PATH, e), flush=True)
 
 
 def check_time_budget(stage=""):
@@ -257,7 +280,10 @@ def pause_medium():
 
 # ------------------------------ БАЗА ------------------------------
 def db_connect():
-    conn = sqlite3.connect(DB_PATH)
+    if DRY_RUN:
+        conn = sqlite3.connect(":memory:")
+    else:
+        conn = sqlite3.connect(DB_PATH)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS seen (
             id TEXT PRIMARY KEY,
@@ -299,6 +325,8 @@ def db_fingerprint_seen(conn, fp):
 
 
 def db_mark(conn, ad_id, fingerprint=None):
+    if DRY_RUN:
+        return
     now = int(time.time())
     try:
         conn.execute(
@@ -611,6 +639,8 @@ def load_prices():
 
 
 def save_prices(data):
+    if DRY_RUN:
+        return
     try:
         tmp = PRICES_PATH + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
@@ -2289,6 +2319,9 @@ def check_deal_criteria(ad, g, bazos_stats=None, full_text=""):
 
 # ---------------------------- TELEGRAM ----------------------------
 def tg_api(method, data):
+    if DRY_RUN:
+        log("  [DRY-RUN] пропуск отправки Telegram %s" % method)
+        return True
     check_time_budget("telegram")
     url = "https://api.telegram.org/bot%s/%s" % (TELEGRAM_BOT_TOKEN, method)
     try:
@@ -2321,6 +2354,9 @@ def _photo_referer(ad):
 def tg_send_photo_file(ad, photo_url, caption):
     """Скачивает картинку локально и отправляет в Telegram файлом (sendPhoto + multipart).
     True — только если Telegram ответил 200; любая неудача -> False (вызывающий шлёт текст)."""
+    if DRY_RUN:
+        log("  [DRY-RUN] пропуск отправки Telegram sendPhoto")
+        return True
     check_time_budget("telegram_photo")
     try:
         resp = requests.get(photo_url, headers={"User-Agent": HEADERS["User-Agent"],
@@ -2570,8 +2606,9 @@ def handle_new_ads(conn, new_ads, first_run, counter, sb=None, prices_data=None,
 
 def run_cycle_bazos(conn, first_run, prices_data, phone_state):
     counter = [FIRST_RUN_TEST_COUNT if first_run else 0]
+    cats = CATEGORY_URLS[:1] if DRY_RUN else CATEGORY_URLS
 
-    for cat in CATEGORY_URLS:
+    for cat in cats:
         try:
             check_time_budget("bazos_cat")
         except TimeBudgetExceeded as e:
@@ -2611,6 +2648,13 @@ def run_cycle_bazos(conn, first_run, prices_data, phone_state):
                 pass
 
         log("  Bazoš [%s]: %d карточек с ценой" % (cat, len(ads)))
+        if DRY_RUN:
+            for a in ads[:10]:
+                hard_prefilter(a)
+                extract_model_signature(a["title"])
+            log("  [DRY-RUN] проверка карточек пройдена (%d шт.)" % min(len(ads), 10))
+            return
+
         before = len(prices_data)
         for a in ads:
             remember_bazos_price(a, prices_data)
@@ -2621,6 +2665,9 @@ def run_cycle_bazos(conn, first_run, prices_data, phone_state):
         log("  новых: %d" % len(new_ads))
         handle_new_ads(conn, new_ads, first_run, counter, prices_data=prices_data,
                        phone_state=phone_state)
+
+    if DRY_RUN:
+        return
 
     for kw in SEARCH_KEYWORDS:
         try:
@@ -2727,9 +2774,43 @@ def run_cycle_aukro(conn, sb=None, prices_data=None, phone_state=None):
                 return
 
 
+def _run_dry_self_tests():
+    """Быстрая самопроверка ключевых парсеров и фильтров для --dry-run."""
+    sample_titles = [
+        ("PS5 Pro se zárukou", 31500, "playstation|5|pro|-", True),
+        ("Garmin Epix Pro (Gen 2) 51 mm, AMOLED", 6399, "garmin|epix 2|pro|-", True),
+        ("Škoda Octavia 1 Bi-xenonové světla", 2500, "", False),
+        ("Apple iPhone 16 Pro 256GB", 18000, "iphone|16|pro|256gb", True),
+    ]
+    for title, price, expected_key, expected_ok in sample_titles:
+        ok, _ = hard_prefilter({"title": title, "snippet": "", "price": price})
+        assert ok == expected_ok, "hard_prefilter mismatch for %s: got %s" % (title, ok)
+        if expected_ok:
+            sig = extract_model_signature(title)
+            key = signature_key(sig)
+            assert key == expected_key, "signature mismatch for %s: got %s != %s" % (title, key, expected_key)
+            _model_query(sig)
+    log("  [DRY-RUN] самопроверка парсера моделей и предфильтра OK")
+
+
+def _parse_cli_args(argv=None):
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--dry-run", action="store_true", default=False)
+    parser.add_argument("--max-seconds", type=int, default=None)
+    args, _ = parser.parse_known_args(argv)
+    return args
+
+
 def main():
-    log("Старт (лимит %d с). База: %s, статистика: %s" % (
-        MAX_RUNTIME_SECONDS, DB_PATH, PRICES_PATH))
+    global DRY_RUN, MAX_RUNTIME_SECONDS
+    args = _parse_cli_args()
+    if args.dry_run:
+        DRY_RUN = True
+    if args.max_seconds and args.max_seconds > 0:
+        MAX_RUNTIME_SECONDS = args.max_seconds
+
+    log("Старт%s (лимит %d с). База: %s, статистика: %s" % (
+        " [DRY-RUN]" if DRY_RUN else "", MAX_RUNTIME_SECONDS, DB_PATH, PRICES_PATH))
     if not GEMINI_API_KEY:
         log("⚠ GEMINI_API_KEY пуст")
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
@@ -2738,7 +2819,10 @@ def main():
     prices_data = None
     conn = None
     try:
-        discover_gemini_models()
+        if DRY_RUN:
+            _run_dry_self_tests()
+        else:
+            discover_gemini_models()
 
         prices_data = load_prices()
         log("Статистика цен: %d ключей" % len(prices_data))
@@ -2759,7 +2843,7 @@ def main():
         except Exception as e:
             log("⚠ ошибка Bazoš: %s" % e)
 
-        if SBAZAR_ENABLED:
+        if SBAZAR_ENABLED and not DRY_RUN:
             try:
                 run_cycle_sbazar(conn, prices_data, phone_state)
             except TimeBudgetExceeded as e:
@@ -2769,7 +2853,7 @@ def main():
             except Exception as e:
                 log("⚠ ошибка Sbazar: %s" % e)
 
-        if AUKRO_ENABLED:
+        if AUKRO_ENABLED and not DRY_RUN:
             try:
                 check_time_budget("aukro_start")
                 browser_started = False
@@ -2805,6 +2889,7 @@ def main():
                 pass
         log("Проход завершён за %d с. Ключей статистики: %d" % (
             int(time.time() - RUN_START_TS), len(prices_data or {})))
+        flush_run_log()
 
 
 if __name__ == "__main__":
@@ -2812,3 +2897,4 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         log("Остановлено пользователем")
+        flush_run_log()
