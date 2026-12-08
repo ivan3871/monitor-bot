@@ -47,7 +47,7 @@ jobs:
           rm -rf downloaded_files
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add bazos_seen.db bazos_prices.json
+          git add bazos_seen.db bazos_prices.json last_run.log
           if ! git diff --staged --quiet; then
             git commit -m "Update seen listings DB and prices"
             git pull --rebase --autostash origin main
