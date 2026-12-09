@@ -3,12 +3,14 @@
 """
 auto_improver.py — ночной AI-Maintainer для monitor.py.
 Читает last_run.log + monitor.py, находит реальные баги/шум парсера через Gemini API,
-применяет точечные правки, проверяет py_compile + --dry-run и при успехе сохраняет .ai_fix_summary.txt.
+применяет точечные правки (с нормализацией пробелов и 1 автоповтором при промахе),
+проверяет py_compile + --dry-run и при успехе сохраняет .ai_fix_summary.txt.
 """
 
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -19,15 +21,17 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MONITOR_PATH = os.path.join(BASE_DIR, "monitor.py")
 LOG_PATH = os.path.join(BASE_DIR, "last_run.log")
 SUMMARY_PATH = os.path.join(BASE_DIR, ".ai_fix_summary.txt")
+BACKUP_PATH = MONITOR_PATH + ".ai_bak"
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
+# Актуальные публичные модели Google (на 2026-06). Первая — самая надёжная.
 MODELS = [
-    "gemini-3-flash-preview",
-    "gemini-3.5-flash-lite",
-    "gemini-flash-latest",
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
+    "gemini-2.5-flash-lite",
 ]
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -41,13 +45,14 @@ SYSTEM_PROMPT = """Ты — Senior Python Maintainer проекта monitor.py (
 1. Падения, необработанные исключения, таймауты или синтаксические ошибки.
 2. Кривые поисковые запросы в строках `🌐 n < 3 — живой поиск цен: «...»` (например: чешские предлоги вроде `se`/`pro`/`bez`, маркетинговые слова вроде `amoled`/`sapphire`, мусорные цифры от цен, дат или ОЗУ).
 3. Ложные срабатывания предфильтра (`hard_prefilter` / `_NON_DEVICE_KEYWORDS`) на нормальную электронику из-за совпадения подстрок или неверного контекста.
-4. Неправильная классификация бренда/категории устройства в `DEVICE_PATTERNS` / `extract_model_signature` (например, чужой бренд попал в другую категорию).
+4. Неправильная классификация бренда/категории устройства в `DEVICE_PATTERNS` / `extract_model_signature` (например, чужой бренд попал в другую категорию, или объектив «pro SONY E» попал в бренд `sony`).
 
 ЖЁСТКИЕ ПРАВИЛА:
 - Если в логе всё работает чисто, ошибок нет, поисковые запросы чистые и фильтры срабатывают адекватно — ОБЯЗАТЕЛЬНО верни `{"has_issues": false, "summary_ru": "", "edits": []}`. Не выдумывай косметические правки ради правок!
 - Не меняй пороги цен, расписание, логику Telegram-уведомлений и структуру баз `bazos_seen.db` / `bazos_prices.json`.
+- Делай правки максимально компактными (1–3 небольших блока, не переписывай полфайла).
 - Каждый элемент в `edits` должен содержать:
-  * `search`: ТОЧНЫЙ, посимвольно совпадающий уникальный фрагмент кода из `monitor.py` (с сохранением всех отступов), который встречается в файле ровно 1 раз.
+  * `search`: ТОЧНЫЙ, посимвольно совпадающий уникальный фрагмент кода из `monitor.py` (с сохранением всех отступов), который встречается в файле ровно 1 раз. Идеально — 1–3 строки, скопированные из кода БЕЗ изменений, включая ведущие пробелы.
   * `replace`: исправленный фрагмент кода.
 
 Верни СТРОГО валидный JSON без markdown и без пояснений:
@@ -81,7 +86,11 @@ def _extract_json(raw):
         m = re.search(r"\{.*\}", t, re.S)
         if m:
             t = m.group(0)
-    return json.loads(t)
+    try:
+        return json.loads(t)
+    except Exception as e:
+        print("JSON parse error: %s | raw[:300]=%r" % (e, t[:300]), flush=True)
+        return None
 
 
 def call_gemini(prompt):
@@ -101,7 +110,7 @@ def call_gemini(prompt):
             r = requests.post(
                 url,
                 json=payload,
-                timeout=45,
+                timeout=60,
                 headers={
                     "Content-Type": "application/json",
                     "x-goog-api-key": GEMINI_API_KEY,
@@ -111,35 +120,132 @@ def call_gemini(prompt):
                 cand = r.json()["candidates"][0]
                 parts = (cand.get("content") or {}).get("parts") or []
                 text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
-                return _extract_json(text)
-            print("Gemini %s HTTP %s: %s" % (model, r.status_code, r.text[:200]), flush=True)
+                parsed = _extract_json(text)
+                if parsed is not None:
+                    return parsed
+                print("Gemini %s returned unparsable JSON, trying next model" % model, flush=True)
+            else:
+                print("Gemini %s HTTP %s: %s" % (model, r.status_code, r.text[:200]), flush=True)
         except Exception as e:
             print("Gemini %s error: %s" % (model, e), flush=True)
         time.sleep(2)
     return None
 
 
+def _normalize_lines(s):
+    return [line.rstrip() for line in s.replace("\r\n", "\n").split("\n")]
+
+
+def apply_single_edit(code_text, search, replace):
+    """Пытается применить одну замену: сначала точное совпадение,
+    затем с нормализацией trailing-пробелов в конце строк."""
+    norm_code = code_text.replace("\r\n", "\n")
+    norm_search = search.replace("\r\n", "\n")
+    norm_replace = replace.replace("\r\n", "\n")
+
+    cnt = norm_code.count(norm_search)
+    if cnt == 1:
+        return norm_code.replace(norm_search, norm_replace, 1), None
+    if cnt > 1:
+        return None, "match count=%d (expected 1, exact)" % cnt
+
+    code_lines = norm_code.split("\n")
+    code_lines_stripped = [l.rstrip() for l in code_lines]
+    search_lines_stripped = _normalize_lines(norm_search)
+    if search_lines_stripped and search_lines_stripped[-1] == "":
+        search_lines_stripped.pop()
+    n = len(search_lines_stripped)
+    if n == 0:
+        return None, "empty search"
+
+    matches = []
+    for i in range(len(code_lines_stripped) - n + 1):
+        if code_lines_stripped[i:i + n] == search_lines_stripped:
+            matches.append(i)
+
+    if len(matches) == 1:
+        idx = matches[0]
+        new_lines = code_lines[:idx] + norm_replace.split("\n") + code_lines[idx + n:]
+        return "\n".join(new_lines), None
+
+    return None, "match count=%d (expected 1)" % len(matches)
+
+
+def try_apply_edits(code_text, edits):
+    if not isinstance(edits, list):
+        return None, "edits is not a list"
+    if not all(isinstance(e, dict) for e in edits):
+        return None, "edits contains non-dict items"
+
+    updated_code = code_text
+    for idx, edit in enumerate(edits, 1):
+        search = edit.get("search") or ""
+        replace = edit.get("replace")
+        if not search or replace is None:
+            return None, "Edit #%d invalid (empty search/replace)" % idx
+        updated_code, err = apply_single_edit(updated_code, search, replace)
+        if err:
+            preview = search.strip().splitlines()[0][:80] if search.strip() else ""
+            return None, "Edit #%d search failed (%s): «%s»" % (idx, err, preview)
+    return updated_code, None
+
+
+def make_backup():
+    try:
+        shutil.copy2(MONITOR_PATH, BACKUP_PATH)
+        return True
+    except Exception as e:
+        print("Backup failed: %s" % e, flush=True)
+        return False
+
+
 def rollback():
+    # Primary: файловый backup
+    if os.path.exists(BACKUP_PATH):
+        try:
+            shutil.copy2(BACKUP_PATH, MONITOR_PATH)
+            os.remove(BACKUP_PATH)
+            return
+        except Exception as e:
+            print("File rollback failed: %s" % e, flush=True)
+    # Fallback: git
     subprocess.run(["git", "checkout", "--", "monitor.py"], cwd=BASE_DIR, check=False)
 
 
+def cleanup_backup():
+    if os.path.exists(BACKUP_PATH):
+        try:
+            os.remove(BACKUP_PATH)
+        except Exception:
+            pass
+
+
 def run_self_checks():
-    c1 = subprocess.run(
-        [sys.executable, "-m", "py_compile", MONITOR_PATH],
-        cwd=BASE_DIR,
-        capture_output=True,
-        text=True,
-    )
+    try:
+        c1 = subprocess.run(
+            [sys.executable, "-m", "py_compile", MONITOR_PATH],
+            cwd=BASE_DIR,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except subprocess.TimeoutExpired:
+        return False, "py_compile timeout after 30s"
+
     if c1.returncode != 0:
         return False, "py_compile failed: %s" % (c1.stderr or c1.stdout)[:300]
 
-    c2 = subprocess.run(
-        [sys.executable, MONITOR_PATH, "--dry-run", "--max-seconds", "25"],
-        cwd=BASE_DIR,
-        capture_output=True,
-        text=True,
-        timeout=40,
-    )
+    try:
+        c2 = subprocess.run(
+            [sys.executable, MONITOR_PATH, "--dry-run", "--max-seconds", "25"],
+            cwd=BASE_DIR,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except subprocess.TimeoutExpired:
+        return False, "--dry-run timeout after 60s"
+
     if c2.returncode != 0:
         return False, "--dry-run failed: %s" % (c2.stderr or c2.stdout)[-300:]
 
@@ -164,12 +270,12 @@ def main():
     with open(MONITOR_PATH, "r", encoding="utf-8") as f:
         code_text = f.read()
 
-    prompt = (
+    base_prompt = (
         "%s\n\n=== LAST_RUN.LOG ===\n%s\n\n=== MONITOR.PY ===\n%s"
         % (SYSTEM_PROMPT, log_text, code_text)
     )
 
-    result = call_gemini(prompt)
+    result = call_gemini(base_prompt)
     if not isinstance(result, dict):
         print("NO_CHANGES (Gemini unavailable)", flush=True)
         return 0
@@ -178,47 +284,66 @@ def main():
         print("NO_CHANGES", flush=True)
         return 0
 
-    edits = result.get("edits") or []
     summary_ru = (result.get("summary_ru") or "Автоматическое исправление парсера").strip()
-    if not edits:
-        print("NO_CHANGES (empty edits)", flush=True)
+    print("Gemini proposed fix: %s" % summary_ru, flush=True)
+
+    edits = result.get("edits") or []
+    if not isinstance(edits, list) or not edits:
+        print("NO_CHANGES (empty or malformed edits)", flush=True)
         return 0
 
-    updated_code = code_text
-    for idx, edit in enumerate(edits, 1):
-        search = edit.get("search") or ""
-        replace = edit.get("replace")
-        if not search or replace is None:
-            print("Invalid edit #%d — aborting" % idx, flush=True)
-            return 0
-        count = updated_code.count(search)
-        if count != 1:
-            print("Edit #%d search match count=%d (expected 1) — aborting" % (idx, count), flush=True)
-            return 0
-        updated_code = updated_code.replace(search, replace, 1)
+    updated_code, err = try_apply_edits(code_text, edits)
+    if err:
+        print("First attempt failed: %s — retrying with strict context..." % err, flush=True)
+        retry_prompt = (
+            "%s\n\nПРЕДЫДУЩАЯ ПОПЫТКА ПРИМЕНЕНИЯ ПАТЧА НЕ УДАЛАСЬ:\n%s\n"
+            "Исправь `search` так, чтобы каждый блок посимвольно и уникально совпадал "
+            "с `MONITOR.PY` выше (включая ведущие пробелы-отступы). Не меняй `replace` без необходимости."
+            % (base_prompt, err)
+        )
+        result2 = call_gemini(retry_prompt)
+        if isinstance(result2, dict) and result2.get("has_issues"):
+            edits2 = result2.get("edits") or []
+            if isinstance(edits2, list) and edits2:
+                summary_ru = (result2.get("summary_ru") or summary_ru).strip()
+                updated_code, err = try_apply_edits(code_text, edits2)
+
+    if err or not updated_code:
+        print("Aborting patch: %s" % (err or "no code"), flush=True)
+        return 0
 
     if updated_code == code_text:
         print("NO_CHANGES (no diff after replace)", flush=True)
         return 0
 
-    with open(MONITOR_PATH, "w", encoding="utf-8") as f:
-        f.write(updated_code)
-
-    ok, check_msg = run_self_checks()
-    if not ok:
-        rollback()
-        print("Self-check failed, rolled back: %s" % check_msg, flush=True)
-        send_telegram(
-            "⚠️ AI-Maintainer попытался исправить monitor.py, но автотест не прошёл — правка отменена.\n\n"
-            "Причина: %s" % check_msg
-        )
+    if not make_backup():
+        print("Aborting patch: backup failed", flush=True)
         return 0
 
-    with open(SUMMARY_PATH, "w", encoding="utf-8") as f:
-        f.write(summary_ru + "\n")
+    try:
+        with open(MONITOR_PATH, "w", encoding="utf-8") as f:
+            f.write(updated_code)
 
-    print("PATCH_APPLIED: %s" % summary_ru, flush=True)
-    return 0
+        ok, check_msg = run_self_checks()
+        if not ok:
+            rollback()
+            print("Self-check failed, rolled back: %s" % check_msg, flush=True)
+            send_telegram(
+                "⚠️ AI-Maintainer попытался исправить monitor.py, но автотест не прошёл — правка отменена.\n\n"
+                "Причина: %s" % check_msg
+            )
+            return 0
+
+        with open(SUMMARY_PATH, "w", encoding="utf-8") as f:
+            f.write(summary_ru + "\n")
+
+        cleanup_backup()
+        print("PATCH_APPLIED: %s" % summary_ru, flush=True)
+        return 0
+    except Exception as e:
+        rollback()
+        print("Unexpected error, rolled back: %s" % e, flush=True)
+        return 0
 
 
 if __name__ == "__main__":
