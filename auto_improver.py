@@ -27,11 +27,10 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
-# Актуальные модели согласно ответу API Google (декабрь 2026)
 MODELS = [
-    "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
-    "gemini-3.5-flash",
+    "gemini-3.8-flash",
+    "gemini-2.5-flash",
 ]
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -110,7 +109,7 @@ def call_gemini(prompt):
             r = requests.post(
                 url,
                 json=payload,
-                timeout=60,
+                timeout=120,
                 headers={
                     "Content-Type": "application/json",
                     "x-goog-api-key": GEMINI_API_KEY,
@@ -122,6 +121,7 @@ def call_gemini(prompt):
                 text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
                 parsed = _extract_json(text)
                 if parsed is not None:
+                    print("Gemini %s responded OK" % model, flush=True)
                     return parsed
                 print("Gemini %s returned unparsable JSON, trying next model" % model, flush=True)
             else:
@@ -137,8 +137,6 @@ def _normalize_lines(s):
 
 
 def apply_single_edit(code_text, search, replace):
-    """Пытается применить одну замену: сначала точное совпадение,
-    затем с нормализацией trailing-пробелов в конце строк."""
     norm_code = code_text.replace("\r\n", "\n")
     norm_search = search.replace("\r\n", "\n")
     norm_replace = replace.replace("\r\n", "\n")
@@ -200,16 +198,16 @@ def make_backup():
 
 
 def rollback():
-    # Primary: файловый backup
     if os.path.exists(BACKUP_PATH):
         try:
             shutil.copy2(BACKUP_PATH, MONITOR_PATH)
             os.remove(BACKUP_PATH)
-            return
+            return True
         except Exception as e:
             print("File rollback failed: %s" % e, flush=True)
-    # Fallback: git
-    subprocess.run(["git", "checkout", "--", "monitor.py"], cwd=BASE_DIR, check=False)
+            return False
+    print("Rollback skipped: backup file not found", flush=True)
+    return False
 
 
 def cleanup_backup():
@@ -252,6 +250,12 @@ def run_self_checks():
     return True, "OK"
 
 
+def _trim_tail(text, max_chars):
+    if len(text) <= max_chars:
+        return text
+    return "...(обрезано начало)...\n" + text[-max_chars:]
+
+
 def main():
     if os.path.exists(SUMMARY_PATH):
         os.remove(SUMMARY_PATH)
@@ -270,9 +274,12 @@ def main():
     with open(MONITOR_PATH, "r", encoding="utf-8") as f:
         code_text = f.read()
 
+    trimmed_log = _trim_tail(log_text, 25000)
+    trimmed_code = _trim_tail(code_text, 90000)
+
     base_prompt = (
         "%s\n\n=== LAST_RUN.LOG ===\n%s\n\n=== MONITOR.PY ===\n%s"
-        % (SYSTEM_PROMPT, log_text, code_text)
+        % (SYSTEM_PROMPT, trimmed_log, trimmed_code)
     )
 
     result = call_gemini(base_prompt)
