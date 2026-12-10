@@ -94,6 +94,16 @@ ACCESSORY_BUNDLE_PHRASES = [
     "s krabicí", "s krabici",
 ]
 
+BATTERY_ONLY_RE = re.compile(r"(?<!\w)(?:baterie|baterií|baterii|akumulátor|akumulator)(?!\w)", re.I)
+BATTERY_BUNDLE_RE = re.compile(
+    r"(?:\bs\s+bateri|\bse\s+\d+\s*bateri|\bvčetně\s+bateri|\bvcetne\s+bateri"
+    r"|\bs\s+akumulátor|\bs\s+akumulator|\+\s*\d*\s*bateri|\+\s*\d*\s*akumulátor)",
+    re.I,
+)
+SHOWCASE_BAIT_RE = re.compile(r"odpočet\s*dph|odpocet\s*dph", re.I)
+IMMEDIATE_PICKUP_RE = re.compile(r"okamžitě\s*k\s*odběru|okamzite\s*k\s*odberu", re.I)
+
+
 # Железные маркеры мошенничества в тексте (применяются вместе с «аномально низкой ценой»)
 SCAM_CONTACT_PHRASES = [
     # запрет звонков / только SMS
@@ -174,6 +184,8 @@ LIVE_STATS_MIN_PRICE_CZK = 2000      # дешевле — скорее аксе�
 LIVE_MAX_QUERIES_PER_RUN = 25        # потолок живых поисков за прогон (бережём лимит 300 с)
 LIVE_SBAZAR_LIMIT = 20               # сколько объявлений брать со Sbazar API (phrase=...)
 LIVE_CLUSTER_MIN_RATIO = 0.35        # цены ниже 35% медианы кластера — мусор/чехлы/скам
+LIVE_CLUSTER_MAX_RATIO = 2.50        # цены выше 250% медианы кластера — выбросы/ошибки
+MAX_GADGET_PRICE_CZK = 120000        # потолок адекватной цены б/у гаджета в выборке
 LIVE_QUERIED = set()                 # модели, по которым живой поиск уже был в этом прогоне
 LIVE_QUERY_COUNT = [0]
 TELEGRAM_MAX_PHONE_ITEMS_PER_RUN = 8
@@ -635,6 +647,9 @@ def extract_model_signature(title):
                         model = words[j]
                         break
                 break
+        if not model and device == "iphone":
+            if re.search(r"\biphone\s*duo\b", t):
+                model = "duo"
         if not model and device == "apple watch":
             if "ultra" in mods:
                 model = "ultra"
@@ -823,9 +838,17 @@ def remember_bazos_price(ad, data):
 
 
 def _build_stats_from_prices(prices, key, sig, approximate=False):
-    clean_prices = sorted(int(p) for p in (prices or []) if isinstance(p, int) and p >= MIN_PRICE_CZK)
-    if not clean_prices:
+    raw_clean = sorted(
+        int(p) for p in (prices or [])
+        if isinstance(p, int) and MIN_PRICE_CZK <= p <= MAX_GADGET_PRICE_CZK
+    )
+    if not raw_clean:
         return None
+    med0 = statistics.median(raw_clean)
+    clean_prices = [
+        p for p in raw_clean
+        if med0 * LIVE_CLUSTER_MIN_RATIO <= p <= med0 * LIVE_CLUSTER_MAX_RATIO
+    ] or raw_clean
     if len(clean_prices) < 6:
         ref_price = clean_prices[int((len(clean_prices) - 1) * 0.35)]
     else:
@@ -950,8 +973,14 @@ def _collect_live_prices(model_query, prices_data=None, target_key=None):
 
     result = []
     for key, items in groups.items():
-        med = statistics.median(a["price"] for a in items)
-        keep = [a for a in items if a["price"] >= med * LIVE_CLUSTER_MIN_RATIO]
+        sane_items = [a for a in items if a["price"] <= MAX_GADGET_PRICE_CZK]
+        if not sane_items:
+            continue
+        med = statistics.median(a["price"] for a in sane_items)
+        keep = [
+            a for a in sane_items
+            if med * LIVE_CLUSTER_MIN_RATIO <= a["price"] <= med * LIVE_CLUSTER_MAX_RATIO
+        ]
         if prices_data is not None and key:
             for a in keep:
                 remember_bazos_price(a, prices_data)
@@ -1004,8 +1033,12 @@ def get_market_stats(ad, prices_data):
             log("  🌐 live-статистика: %d цен, медиана %d Kč" % (stats["n"], stats["median"]))
             return stats
 
+    ambiguous_broad = (
+        sig["device"] in ("ipad", "iphone", "macbook")
+        and (not sig.get("model") or re.fullmatch(r"20\d{2}|\d{1,2}", str(sig.get("model"))))
+    )
     if (LOW_STATS_RADAR_ENABLED and LOW_STATS_BROAD_SEARCH_ENABLED
-            and broad_query and broad_query != query):
+            and not ambiguous_broad and broad_query and broad_query != query):
         broad_tag = "broad:%s:%s" % (sig["device"], sig["model"])
         if broad_tag not in LIVE_QUERIED and LIVE_QUERY_COUNT[0] < LIVE_MAX_QUERIES_PER_RUN:
             LIVE_QUERIED.add(broad_tag)
@@ -2015,6 +2048,7 @@ _NON_DEVICE_KEYWORDS = [
     "ford", "toyota", "peugeot", "renault", "citroen", "fiat", "opel",
     "kia", "mazda", "honda", "suzuki", "volvo", "mini cooper", "mini paceman",
     "čtyřkolka", "ctyrkolka", "ccm", "t-gdi", "tdi",
+    "technogym", "běžecký pás", "bezecky pas", "treadmill", "konvektomat",
 ]
 
 _NON_DEVICE_RE = re.compile(
@@ -2066,9 +2100,24 @@ def hard_prefilter(ad, keyword=None):
         if m:
             return False, "аксессуар в заголовке «%s»" % m.group(0)
 
+    if BATTERY_ONLY_RE.search(title_l) and not BATTERY_BUNDLE_RE.search(title_l):
+        return False, "отдельная батарея/аккумулятор в заголовке"
+
     m = _NON_DEVICE_RE.search(title_l)
     if m:
         return False, "нерелевантный товар «%s»" % m.group(0)
+
+    sig = extract_model_signature(title)
+    if sig:
+        if sig["device"] == "iphone" and sig["model"] == "duo" and price < 15000:
+            return False, "слишком низкая цена (%s Kč) для iPhone Duo (фейк/аксессуар)" % price
+        if (sig["device"] in ("iphone", "macbook", "ipad", "playstation", "meta quest", "dji")
+                and price < 5000 and SHOWCASE_BAIT_RE.search(text_l) and IMMEDIATE_PICKUP_RE.search(text_l)):
+            return False, "витринная приманка (odpočet DPH + okamžitě k odběru при низкой цене)"
+    else:
+        if (any(k in title_l for k in ("iphone", "macbook", "ipad", "playstation", "ps5", "meta quest", "dji"))
+                and price < 5000):
+            return False, "нет точной модели при цене < 5 000 Kč"
 
     if USE_LIQUID_PREFILTER and not any(k in title_l for k in LIQUID_KEYWORDS):
         return False, "нет ликвидных ключевых слов в названии"
@@ -3021,18 +3070,27 @@ def _run_dry_self_tests():
     """Быстрая самопроверка ключевых парсеров и фильтров для --dry-run."""
     sample_titles = [
         ("PS5 Pro se zárukou", 31500, "playstation|5|pro|-", True),
-        ("Garmin Epix Pro (Gen 2) 51 mm, AMOLED", 6399, "garmin|epix 2|pro|-", True),
+        ("Garmin Epix Pro (Gen 2) 51 mm, AMOLED", 6399, "garmin|epix 2|amoled,pro|-", True),
         ("Škoda Octavia 1 Bi-xenonové světla", 2500, "", False),
         ("Apple iPhone 16 Pro 256GB", 18000, "iphone|16|pro|256gb", True),
+        ("iPhone DUO 256 a 512gb - odpočet DPH - okamžitě k odběru", 2999, "", False),
+        ("iPhone Duo 256gb", 36000, "iphone|duo|-|256gb", True),
+        ("2ks baterií pro DJI Mini 3 / Mini 3 Pro / Mini 4 Pro", 1900, "", False),
+        ("DJI Mini 4 Pro Fly More Combo s 3 bateriemi", 16500, "dji|mini 4|pro|-", True),
+        ("Konvektomat - Convotherm OES mini", 49900, "", False),
+        ("Technogym Artis Run Live", 35000, "", False),
     ]
     for title, price, expected_key, expected_ok in sample_titles:
-        ok, _ = hard_prefilter({"title": title, "snippet": "", "price": price})
-        assert ok == expected_ok, "hard_prefilter mismatch for %s: got %s" % (title, ok)
+        ok, reason = hard_prefilter({"title": title, "snippet": "", "price": price})
+        assert ok == expected_ok, "hard_prefilter mismatch for %s: got %s (%s)" % (title, ok, reason)
         if expected_ok:
             sig = extract_model_signature(title)
             key = signature_key(sig)
             assert key == expected_key, "signature mismatch for %s: got %s != %s" % (title, key, expected_key)
             _model_query(sig)
+    # Проверка отсечения верхних выбросов (например 249900 Kč)
+    st = _build_stats_from_prices([6500, 7000, 7200, 7500, 249900], "ipad|2018|-|64gb", {"device": "ipad", "model": "2018", "mods": frozenset(), "storage": "64gb"})
+    assert st and st["max"] <= 120000 and st["median"] < 10000, "outlier filter failed: %s" % st
     log("  [DRY-RUN] самопроверка парсера моделей и предфильтра OK")
 
 
