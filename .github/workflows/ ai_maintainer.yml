@@ -37,3 +37,16 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python auto_improver.py
+
+      - name: Commit and push AI fixes
+        run: |
+          if [ -f .ai_fix_summary.txt ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add monitor.py .ai_fix_summary.txt
+            if ! git diff --cached --quiet; then
+              MSG=$(head -n 1 .ai_fix_summary.txt | tr -d '\r')
+              git commit -m "AI Maintainer: ${MSG:-auto fix}"
+              git push
+            fi
+          fi
