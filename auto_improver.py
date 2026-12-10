@@ -2,9 +2,10 @@
 # -*- coding: utf-8 -*-
 """
 auto_improver.py — ночной AI-Maintainer для monitor.py.
-Читает last_run.log + monitor.py, находит реальные баги/шум парсера через Gemini API,
-применяет точечные правки (с нормализацией пробелов и 1 автоповтором при промахе),
-проверяет py_compile + --dry-run и при успехе сохраняет .ai_fix_summary.txt.
+Читает last_run.log + monitor.py + недавнюю историю из ai_changelog.md,
+находит реальные баги/шум парсера через Gemini API, применяет точечные правки,
+проверяет py_compile + --dry-run, ведёт историю в ai_changelog.md и сохраняет
+отчёт в .ai_fix_summary.txt.
 """
 
 import json
@@ -14,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 
 import requests
 
@@ -21,6 +23,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MONITOR_PATH = os.path.join(BASE_DIR, "monitor.py")
 LOG_PATH = os.path.join(BASE_DIR, "last_run.log")
 SUMMARY_PATH = os.path.join(BASE_DIR, ".ai_fix_summary.txt")
+CHANGELOG_PATH = os.path.join(BASE_DIR, "ai_changelog.md")
 BACKUP_PATH = MONITOR_PATH + ".ai_bak"
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -39,7 +42,8 @@ GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:ge
 SYSTEM_PROMPT = """Ты — Senior Python Maintainer проекта monitor.py (парсер чешских досок объявлений Bazoš.cz и Sbazar.cz).
 Тебе переданы:
 1) Свежий лог последнего прогона бота (`last_run.log`).
-2) Исходный код `monitor.py`.
+2) История прошлых исправлений (`ai_changelog.md` — последние записи).
+3) Исходный код `monitor.py`.
 
 Твоя задача — найти ТОЛЬКО реальные, воспроизводимые проблемы, которые видны в логе и коде:
 1. Падения, необработанные исключения, таймауты или синтаксические ошибки.
@@ -49,6 +53,7 @@ SYSTEM_PROMPT = """Ты — Senior Python Maintainer проекта monitor.py (
 
 ЖЁСТКИЕ ПРАВИЛА:
 - Если в логе всё работает чисто, ошибок нет, поисковые запросы чистые и фильтры срабатывают адекватно — ОБЯЗАТЕЛЬНО верни `{"has_issues": false, "summary_ru": "", "edits": []}`. Не выдумывай косметические правки ради правок!
+- Учитывай историю прошлых исправлений: НЕ отменяй и НЕ переписывай обратно уже добавленные правила/фильтры/ключевые слова без явной ошибки в свежем `last_run.log`. Не ходи по кругу!
 - Не меняй пороги цен, расписание, логику Telegram-уведомлений и структуру баз `bazos_seen.db` / `bazos_prices.json`.
 - Делай правки максимально компактными (1–3 небольших блока, не переписывай полфайла).
 - Каждый элемент в `edits` должен содержать:
@@ -96,7 +101,7 @@ def _extract_json(raw):
 def call_gemini(prompt):
     if not GEMINI_API_KEY:
         print("GEMINI_API_KEY is empty", flush=True)
-        return None
+        return None, None
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
@@ -120,7 +125,7 @@ def call_gemini(prompt):
                     parsed = _extract_json(text)
                     if parsed is not None:
                         print("Gemini %s responded OK" % model, flush=True)
-                        return parsed
+                        return parsed, model
                     print("Gemini %s returned unparsable JSON, trying next model" % model, flush=True)
                     break
                 print("Gemini %s HTTP %s: %s" % (model, r.status_code, r.text[:200]), flush=True)
@@ -135,7 +140,7 @@ def call_gemini(prompt):
                     continue
                 break
         time.sleep(2)
-    return None
+    return None, None
 
 
 def _normalize_lines(s):
@@ -262,6 +267,72 @@ def _trim_tail(text, max_chars):
     return "...(обрезано начало)...\n" + text[-max_chars:]
 
 
+def load_recent_changelog(max_entries=15, max_chars=12000):
+    if not os.path.exists(CHANGELOG_PATH):
+        return "(история пока пуста)"
+    try:
+        with open(CHANGELOG_PATH, "r", encoding="utf-8") as f:
+            content = f.read().strip()
+        if not content:
+            return "(история пока пуста)"
+        entries = re.split(r"(?m)^## ", content)
+        headers = []
+        blocks = []
+        for part in entries:
+            part = part.strip()
+            if not part:
+                continue
+            if not part.startswith("20") and not blocks:
+                headers.append(part)
+            else:
+                blocks.append("## " + part)
+        recent = blocks[-max_entries:] if blocks else [content]
+        joined = "\n\n".join(recent)
+        return _trim_tail(joined, max_chars)
+    except Exception:
+        return "(не удалось прочитать историю)"
+
+
+def append_changelog(model_name, summary_ru, edits):
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    if not os.path.exists(CHANGELOG_PATH):
+        header = "# AI Maintainer Changelog\n\nИстория автоматических исправлений `monitor.py`.\n\n"
+    else:
+        header = ""
+
+    edit_lines = []
+    for idx, e in enumerate(edits, 1):
+        s_short = (e.get("search") or "").strip().replace("\n", " / ")[:120]
+        r_short = (e.get("replace") or "").strip().replace("\n", " / ")[:120]
+        edit_lines.append("- Блок #%d: `%s` → `%s`" % (idx, s_short, r_short))
+
+    entry = (
+        "%s## %s | модель: %s\n"
+        "- **Что исправлено:** %s\n"
+        "%s\n\n"
+        % (header, now_str, model_name or "unknown", summary_ru, "\n".join(edit_lines))
+    )
+
+    with open(CHANGELOG_PATH, "a", encoding="utf-8") as f:
+        f.write(entry)
+
+
+def build_review_report(model_name, summary_ru, edits):
+    lines = [
+        "AI Maintainer применил правку в monitor.py",
+        "Модель: %s" % (model_name or "unknown"),
+        "Суть: %s" % summary_ru,
+        "Изменено блоков: %d" % len(edits),
+    ]
+    for idx, e in enumerate(edits, 1):
+        lines.append("")
+        lines.append("--- Блок #%d (было) ---" % idx)
+        lines.append((e.get("search") or "").strip())
+        lines.append("--- Блок #%d (стало) ---" % idx)
+        lines.append((e.get("replace") or "").strip())
+    return "\n".join(lines)
+
+
 def main():
     if os.path.exists(SUMMARY_PATH):
         os.remove(SUMMARY_PATH)
@@ -280,15 +351,17 @@ def main():
     with open(MONITOR_PATH, "r", encoding="utf-8") as f:
         code_text = f.read()
 
+    changelog_text = load_recent_changelog()
     trimmed_log = _trim_tail(log_text, 25000)
     trimmed_code = _trim_tail(code_text, 160000)
 
     base_prompt = (
-        "%s\n\n=== LAST_RUN.LOG ===\n%s\n\n=== MONITOR.PY ===\n%s"
-        % (SYSTEM_PROMPT, trimmed_log, trimmed_code)
+        "%s\n\n=== ИСТОРИЯ ПРОШЛЫХ ПРАВОК (AI_CHANGELOG.MD) ===\n%s\n\n"
+        "=== LAST_RUN.LOG ===\n%s\n\n=== MONITOR.PY ===\n%s"
+        % (SYSTEM_PROMPT, changelog_text, trimmed_log, trimmed_code)
     )
 
-    result = call_gemini(base_prompt)
+    result, used_model = call_gemini(base_prompt)
     if not isinstance(result, dict):
         print("NO_CHANGES (Gemini unavailable)", flush=True)
         return 0
@@ -314,11 +387,13 @@ def main():
             "с `MONITOR.PY` выше (включая ведущие пробелы-отступы). Не меняй `replace` без необходимости."
             % (base_prompt, err)
         )
-        result2 = call_gemini(retry_prompt)
+        result2, used_model2 = call_gemini(retry_prompt)
         if isinstance(result2, dict) and result2.get("has_issues"):
             edits2 = result2.get("edits") or []
             if isinstance(edits2, list) and edits2:
                 summary_ru = (result2.get("summary_ru") or summary_ru).strip()
+                if used_model2:
+                    used_model = used_model2
                 updated_code, err = try_apply_edits(code_text, edits2)
 
     if err or not updated_code:
@@ -347,12 +422,15 @@ def main():
             )
             return 0
 
+        append_changelog(used_model, summary_ru, edits)
+        report_text = build_review_report(used_model, summary_ru, edits)
+
         with open(SUMMARY_PATH, "w", encoding="utf-8") as f:
             f.write(summary_ru + "\n")
 
         cleanup_backup()
         print("PATCH_APPLIED: %s" % summary_ru, flush=True)
-        send_telegram("✅ AI-Maintainer обновил monitor.py:\n\n%s" % summary_ru)
+        send_telegram("✅ %s" % report_text)
         return 0
     except Exception as e:
         rollback()
