@@ -29,8 +29,9 @@ TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
 MODELS = [
     "gemini-3.5-flash-lite",
-    "gemini-3.8-flash",
-    "gemini-2.5-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-3-flash-preview",
+    "gemini-flash-latest",
 ]
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -103,31 +104,36 @@ def call_gemini(prompt):
             "temperature": 0.1,
         },
     }
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": GEMINI_API_KEY,
+    }
     for model in MODELS:
         url = GEMINI_URL.format(model=model)
-        try:
-            r = requests.post(
-                url,
-                json=payload,
-                timeout=120,
-                headers={
-                    "Content-Type": "application/json",
-                    "x-goog-api-key": GEMINI_API_KEY,
-                },
-            )
-            if r.status_code == 200:
-                cand = r.json()["candidates"][0]
-                parts = (cand.get("content") or {}).get("parts") or []
-                text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
-                parsed = _extract_json(text)
-                if parsed is not None:
-                    print("Gemini %s responded OK" % model, flush=True)
-                    return parsed
-                print("Gemini %s returned unparsable JSON, trying next model" % model, flush=True)
-            else:
+        for attempt in range(2):
+            try:
+                r = requests.post(url, json=payload, timeout=120, headers=headers)
+                if r.status_code == 200:
+                    cand = r.json()["candidates"][0]
+                    parts = (cand.get("content") or {}).get("parts") or []
+                    text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
+                    parsed = _extract_json(text)
+                    if parsed is not None:
+                        print("Gemini %s responded OK" % model, flush=True)
+                        return parsed
+                    print("Gemini %s returned unparsable JSON, trying next model" % model, flush=True)
+                    break
                 print("Gemini %s HTTP %s: %s" % (model, r.status_code, r.text[:200]), flush=True)
-        except Exception as e:
-            print("Gemini %s error: %s" % (model, e), flush=True)
+                if r.status_code in (429, 503) and attempt == 0:
+                    time.sleep(3)
+                    continue
+                break
+            except Exception as e:
+                print("Gemini %s error: %s" % (model, e), flush=True)
+                if attempt == 0:
+                    time.sleep(2)
+                    continue
+                break
         time.sleep(2)
     return None
 
@@ -275,7 +281,7 @@ def main():
         code_text = f.read()
 
     trimmed_log = _trim_tail(log_text, 25000)
-    trimmed_code = _trim_tail(code_text, 90000)
+    trimmed_code = _trim_tail(code_text, 160000)
 
     base_prompt = (
         "%s\n\n=== LAST_RUN.LOG ===\n%s\n\n=== MONITOR.PY ===\n%s"
@@ -346,6 +352,7 @@ def main():
 
         cleanup_backup()
         print("PATCH_APPLIED: %s" % summary_ru, flush=True)
+        send_telegram("✅ AI-Maintainer обновил monitor.py:\n\n%s" % summary_ru)
         return 0
     except Exception as e:
         rollback()
