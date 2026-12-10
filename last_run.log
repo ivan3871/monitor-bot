@@ -1,274 +1,250 @@
-[15:16:37 +41s]   Bazoš [Mini 4]: 10 карточек, новых: 1
-[15:16:37 +41s]   → лот: Predam NOVY mini 4G WiFi modem – funkcne aj pre O2 CONNECT (1750 Kč)
-[15:16:38 +42s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:16:38 +42s] Bazoš поиск: PlayStation 5
-[15:16:40 +44s]   Bazoš [PlayStation 5]: 10 карточек, новых: 0
-[15:16:40 +44s] Bazoš поиск: PS5
-[15:16:41 +44s]   Bazoš [PS5]: 10 карточек, новых: 1
-[15:16:41 +44s]   → лот: Samsung QE65S95B 65" QD-OLED 4K+SlimFit držák+ Philips Hue (25900 Kč)
-[15:16:42 +46s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:16:42 +46s] Bazoš поиск: Meta Quest
-[15:16:44 +48s]   Bazoš [Meta Quest]: 10 карточек, новых: 1
-[15:16:44 +48s]   → лот: Meta Quest 3S 128GB (3900 Kč)
-[15:16:45 +48s]   📈 Bazoš/Sbazar: meta quest|3s||128gb (25 лотов, медиана 7000 Kč)
-[15:16:57 +60s]   модель gemini-3.5-flash-lite: таймаут 12с
-[15:16:58 +62s]   модель gemini-3.1-flash-lite: HTTP 503 — {
-  "error": {
-    "code": 503,
-    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try a
-[15:17:02 +66s]   модель gemini-3.1-flash-lite-preview: HTTP 503 — {
-  "error": {
-    "code": 503,
-    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try a
-[15:17:10 +74s]   ответила модель: gemini-3-flash-preview (deal_score=2, should_notify=False)
-[15:17:10 +74s]   — пропускаю (deal_score=2 < 9)
-[15:17:10 +74s] Bazoš поиск: Oculus
-[15:17:12 +76s]   Bazoš [Oculus]: 10 карточек, новых: 2
-[15:17:12 +76s]   → лот: Oculs Quest OLED 128GB +hry, kompletní balení, super stav (3900 Kč)
-[15:17:13 +77s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:17:13 +77s]   → лот: Oculus GO 64GB (1800 Kč)
-[15:17:14 +77s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:17:14 +77s] Bazoš поиск: Apple Watch
-[15:17:15 +78s]   Bazoš [Apple Watch]: 10 карточек, новых: 1
-[15:17:15 +78s]   → лот: Tissot Seastar T1204171104102 (3000 Kč)
-[15:17:16 +79s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:17:16 +79s] Bazoš поиск: AirPods
-[15:17:17 +81s]   Bazoš [AirPods]: 10 карточек, новых: 4
-[15:17:17 +81s]   → лот: Apple AirPods 5 – nové, záruka do 11/2028 (TSBOHEMIA) (2500 Kč)
-[15:17:18 +82s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:17:18 +82s]   → лот: iPhone 16, TOP STAV (11990 Kč)
-[15:17:19 +83s]   📈 Bazoš/Sbazar: iphone|16||- (11 лотов, медиана 12500 Kč)
-[15:17:22 +86s]   ответила модель: gemini-3.5-flash-lite (deal_score=3, should_notify=False)
-[15:17:22 +86s]   ⛔ цена 11990 > 72% скорректированного рынка (12500 Kč) — should_notify=false
-[15:17:22 +86s]   — пропускаю (цена 11990 > 72% рынка 12500 (скорректирован по медиане))
-[15:17:22 +86s]   → лот: Apple Airpods 2 (2500 Kč)
-[15:17:23 +86s]   📈 Bazoš/Sbazar: airpods|2||- (6 лотов, медиана 1549 Kč)
-[15:17:24 +88s]   ответила модель: gemini-3.5-flash-lite (deal_score=1, should_notify=False)
-[15:17:24 +88s]   ⛔ цена 2500 > 72% скорректированного рынка (1549 Kč) — should_notify=false
-[15:17:24 +88s]   — пропускаю (цена 2500 > 72% рынка 1549 (скорректирован по медиане))
-[15:17:24 +88s]   → лот: Prodám Apple AirPods Pro 2. generace – nové (2200 Kč)
-[15:17:25 +89s]   📈 Bazoš/Sbazar: airpods|2|pro|- (24 лотов, медиана 3000 Kč)
-[15:17:29 +92s]   ответила модель: gemini-3.5-flash-lite (deal_score=8, should_notify=True)
-[15:17:29 +92s]   ⛔ цена 2200 > 72% скорректированного рынка (3000 Kč) — should_notify=false
-[15:17:29 +92s]   — пропускаю (цена 2200 > 72% рынка 3000 (скорректирован по медиане))
-[15:17:29 +92s] Bazoš поиск: Garmin
-[15:17:30 +94s]   Bazoš [Garmin]: 10 карточек, новых: 4
-[15:17:30 +94s]   → лот: VW UP / CUP / 5DVR / 1.0i / 55KW / KLIMA / PANORAMA / TOP (119900 Kč)
-[15:17:32 +95s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:17:32 +95s]   → лот: Specialista chytrých hodinek (Garmin) v Helveti (Praha 7) (50000 Kč)
-[15:17:33 +96s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:17:33 +96s]   → лот: Multisportovní GPS hodinky Garmin Forerunner 735XT (2500 Kč)
-[15:17:34 +97s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:17:34 +97s]   → лот: Bianchi Oltre XR4 (92000 Kč)
-[15:17:34 +98s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:17:34 +98s] Bazoš поиск: GoPro
-[15:17:35 +99s]   Bazoš [GoPro]: 10 карточек, новых: 0
-[15:17:35 +99s] Bazoš поиск: Insta360
-[15:17:37 +100s]   Bazoš [Insta360]: 10 карточек, новых: 3
-[15:17:37 +100s]   → лот: nová Insta360 X6 Essential Bundle kamera (12500 Kč)
-[15:17:38 +102s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:17:38 +102s]   → лот: Insta360 Luna Ultra – nová, nerozbalená, v originální fólii (12999 Kč)
-[15:17:39 +102s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:17:39 +102s]   → лот: Insta360 Luna Ultra + variabilní ND filtr NiSi | Jako nová (13990 Kč)
-[15:17:39 +103s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:17:39 +103s] Bazoš поиск: projektor
-[15:17:41 +105s]   Bazoš [projektor]: 10 карточек, новых: 5
-[15:17:41 +105s]   → лот: YABER L2 Plus Full HD projektor, JBL, Netflix (2999 Kč)
-[15:17:42 +106s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:17:42 +106s]   → лот: Magcubic Hy320PRO | Android 14 | Wi-Fi 6 (1690 Kč)
-[15:17:43 +107s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:17:43 +107s]   → лот: Projektor - DLP, laser - Optoma HZ146X (9400 Kč)
-[15:17:44 +107s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:17:44 +107s]   → лот: BlueRay OPPO BDP 93, jako nový, kompletní balení (14990 Kč)
-[15:17:45 +108s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:17:45 +108s]   → лот: Projektor Yaber Buffalo U5 LCD, WXGA (2000 Kč)
-[15:17:45 +109s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:17:45 +109s] Bazoš поиск: Steam Deck
-[15:17:46 +109s]   Bazoš [Steam Deck]: 10 карточек, новых: 1
-[15:17:46 +109s]   → лот: Retroid Pocket 6 12gb (9000 Kč)
-[15:17:47 +111s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:17:47 +111s] Bazoš поиск: Nintendo Switch
-[15:17:49 +112s]   Bazoš [Nintendo Switch]: 10 карточек, новых: 2
-[15:17:49 +112s]   → лот: Nintendo switch lite + Modchip + 256gb karta (5000 Kč)
-[15:17:49 +113s]   🌐 n < 3 — живой поиск цен: «nintendo switch lite 256»
-[15:17:52 +115s]   🌐 мало совпадений — запасной поиск по ядру: «nintendo switch lite»
-[15:17:55 +118s]   🌐 радарная выборка по ядру: 18 цен, ориентир ~3899 Kč
-[15:17:56 +119s]   ответила модель: gemini-3.5-flash-lite (deal_score=6, should_notify=False)
-[15:17:56 +119s]   📡 радар (n < 3): цена 5000 Kč выше 65% ориентира аналогов (3899 Kč) — пропускаю
-[15:17:56 +119s]   — пропускаю (мало данных (n < 3) и цена недостаточно низкая относительно аналогов)
-[15:17:56 +119s]   → лот: Konzole Nintendo Switch 2 (4000 Kč)
-[15:17:57 +120s]   📈 Bazoš/Sbazar: nintendo switch|2||- (34 лотов, медиана 9745 Kč)
-[15:18:00 +123s]   модель gemini-3.5-flash-lite: HTTP 503 — {
-  "error": {
-    "code": 503,
-    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try a
-[15:18:04 +127s]   модель gemini-3.1-flash-lite: HTTP 503 — {
-  "error": {
-    "code": 503,
-    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try a
-[15:18:08 +131s]   модель gemini-3.1-flash-lite-preview: HTTP 503 — {
-  "error": {
-    "code": 503,
-    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try a
-[15:18:19 +142s]   ответила модель: gemini-3-flash-preview (deal_score=10, should_notify=True)
-[15:18:19 +142s]   ⊘ дубль (уже отправлялось ранее), записываю id
-[15:18:19 +142s] Bazoš поиск: Dyson
-[15:18:21 +145s]   Bazoš [Dyson]: 10 карточек, новых: 6
-[15:18:21 +145s]   → лот: Podlahová myčka / mop Dyson Wash G1 (5900 Kč)
-[15:18:22 +146s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:22 +146s]   → лот: Sluchatka Dyson (4500 Kč)
-[15:18:23 +147s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:23 +147s]   → лот: Robotický vysavač Dyson (11990 Kč)
-[15:18:24 +148s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:24 +148s]   → лот: Nástavec na vytírání Dyson Originální Submarine (1699 Kč)
-[15:18:25 +148s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:25 +148s]   → лот: DYSON DC 32 STOWAWAY (3500 Kč)
-[15:18:26 +149s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:26 +149s]   → лот: DYSON WC 04 (3500 Kč)
-[15:18:26 +150s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:26 +150s] Bazoš поиск: MacBook
-[15:18:27 +151s]   Bazoš [MacBook]: 10 карточек, новых: 0
-[15:18:27 +151s] Bazoš поиск: iPad
-[15:18:29 +153s]   Bazoš [iPad]: 10 карточек, новых: 1
-[15:18:29 +153s]   → лот: TCL TAB A1 Plus NXTPAPER 6GB/256GB Grey + pen + flip case (6490 Kč)
-[15:18:30 +154s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:30 +154s] Sbazar API: category_id=94
-[15:18:31 +154s]   Sbazar API (category_id=94): 20 лотов в ответе, с ценой: 13, новых: 6
-[15:18:31 +154s]   → лот: NOVÝ Samsung Galaxy Z Fold 8 Ultra 5G 16GB RAM 1TB (45000 Kč)
-[15:18:34 +157s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:34 +157s]   → лот: Realme GT Neo2 5G 12 GB / 256 GB (2690 Kč)
-[15:18:35 +158s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:35 +158s]   → лот: Samsung galaxy A53 5g 8/256gb (3000 Kč)
-[15:18:35 +159s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:35 +159s]   → лот: Prodám hodinky Garmin Vívoactive 3 (1800 Kč)
-[15:18:37 +161s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:37 +161s]   → лот: Chytré hodinky Xiaomi watch 2 pro (3400 Kč)
-[15:18:38 +161s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:38 +161s]   → лот: Amazfit TRex 3  výborný stav, kompletní balení (3990 Kč)
-[15:18:39 +162s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:39 +162s] Sbazar API: category_id=30
-[15:18:39 +163s]   Sbazar API (category_id=30): 20 лотов в ответе, с ценой: 12, новых: 11
-[15:18:39 +163s]   → лот: PlayStation Portal (PS5) (4500 Kč)
-[15:18:40 +163s]   📈 Bazoš/Sbazar: playstation|5||- (36 лотов, медиана 19000 Kč)
-[15:18:42 +165s]   ответила модель: gemini-3.5-flash-lite (deal_score=10, should_notify=True)
-[15:18:42 +165s]   ✅ СУПЕРВЫГОДА — отправляю в Telegram
-[15:18:43 +166s]   🛣 дистанция по трассе до Karlovy Vary: ~183 км (сохранено в БД)
-[15:18:44 +167s]   фото: HTTP 401 при скачивании
-[15:18:44 +167s]   sendPhoto не удался — отправляю то же сообщение текстом (sendMessage)
-[15:18:45 +169s]   → лот: Dell 4jádro i5 10310U, 16GB, 512GB SSD -rok záruka (7499 Kč)
-[15:18:46 +170s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:46 +170s]   → лот: 14 jádrový Dell i7 12700H, 16GB DDR5,RTX3050Ti 4GB (20999 Kč)
-[15:18:47 +170s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:47 +170s]   → лот: Externí SSD disk Verbatim VX500 480 GB NEROZBALENO (1800 Kč)
-[15:18:48 +171s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:48 +171s]   → лот: Lenovo Tab 128 GB + Clear Case  NEROZBALENO (3200 Kč)
-[15:18:49 +172s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:49 +172s]   → лот: 27" počítač vše v jednom - i7 1355U, 32GB, 1TB SSD (24999 Kč)
-[15:18:49 +173s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:49 +173s]   → лот: SanDisk Portable SSD disk 480 GB NEROZBALENO (3400 Kč)
-[15:18:50 +174s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:18:50 +174s]   → лот: Sony Alpha 5000 + objektiv 1650 mm +příslušenství (4500 Kč)
-[15:18:51 +175s]   🌐 n < 3 — живой поиск цен: «sony 5000»
-[15:18:55 +178s]   🌐 живой поиск дал 2 подходящих цен — передаю в радар (n < 3)
-[15:18:55 +179s]   модель gemini-3.5-flash-lite: HTTP 503 — {
-  "error": {
-    "code": 503,
-    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try a
-[15:18:59 +183s]   модель gemini-3.1-flash-lite: HTTP 503 — {
-  "error": {
-    "code": 503,
-    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try a
-[15:19:04 +188s]   модель gemini-3.1-flash-lite-preview: HTTP 503 — {
-  "error": {
-    "code": 503,
-    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try a
-[15:19:12 +195s]   ответила модель: gemini-3-flash-preview (deal_score=2, should_notify=False)
-[15:19:12 +195s]   📡 радар (n < 3): цена 4500 Kč выше 65% ориентира аналогов (4000 Kč) — пропускаю
-[15:19:12 +195s]   — пропускаю (мало данных (n < 3) и цена недостаточно низкая относительно аналогов)
-[15:19:12 +195s]   → лот: Herní 20jádro Intel Ultra 7, 16GB , RTX5060Ti 16GB (44999 Kč)
-[15:19:13 +197s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:13 +197s]   → лот: Mixážní pult (2500 Kč)
-[15:19:14 +198s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:14 +198s]   → лот: Herní Ryzen 7 7800X3D, 32GB DDR5,RTX5060Ti 16GB (59999 Kč)
-[15:19:15 +199s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:15 +199s] Sbazar API: phrase=Ray-Ban Meta
-[15:19:15 +199s]   Sbazar API (phrase=Ray-Ban Meta): 3 лотов в ответе, с ценой: 3, новых: 0
-[15:19:15 +199s] Sbazar API: phrase=DJI
-[15:19:15 +199s]   Sbazar API (phrase=DJI): 10 лотов в ответе, с ценой: 9, новых: 1
-[15:19:15 +199s]   → лот: Dji SET 3x (7490 Kč)
-[15:19:16 +200s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:16 +200s] Sbazar API: phrase=Avata
-[15:19:17 +200s]   Sbazar API (phrase=Avata): 10 лотов в ответе, с ценой: 4, новых: 0
-[15:19:17 +200s] Sbazar API: phrase=Mini 4
-[15:19:17 +200s]   Sbazar API (phrase=Mini 4): 10 лотов в ответе, с ценой: 9, новых: 2
-[15:19:17 +200s]   → лот: Fujifilm Instax Mini Evo  černý + album +20 fotek (4000 Kč)
-[15:19:18 +201s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:18 +201s]   → лот: Philips SimplyGo Mini - kyslíkový koncentrátor (29999 Kč)
-[15:19:19 +202s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:19 +202s] Sbazar API: phrase=PlayStation 5
-[15:19:19 +203s]   Sbazar API (phrase=PlayStation 5): 10 лотов в ответе, с ценой: 9, новых: 0
-[15:19:19 +203s] Sbazar API: phrase=PS5
-[15:19:19 +203s]   Sbazar API (phrase=PS5): 10 лотов в ответе, с ценой: 4, новых: 0
-[15:19:19 +203s] Sbazar API: phrase=Meta Quest
-[15:19:19 +203s]   Sbazar API (phrase=Meta Quest): 10 лотов в ответе, с ценой: 9, новых: 1
-[15:19:19 +203s]   → лот: Meta Quest 3 512 GB (6000 Kč)
-[15:19:20 +204s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:20 +204s] Sbazar API: phrase=Oculus
-[15:19:20 +204s]   Sbazar API (phrase=Oculus): 5 лотов в ответе, с ценой: 3, новых: 1
-[15:19:20 +204s]   → лот: Oculs Quest OLED 128GB + hry, komplet, super stav (3900 Kč)
-[15:19:21 +205s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:21 +205s] Sbazar API: phrase=Apple Watch
-[15:19:21 +205s]   Sbazar API (phrase=Apple Watch): 10 лотов в ответе, с ценой: 8, новых: 0
-[15:19:21 +205s] Sbazar API: phrase=AirPods
-[15:19:22 +205s]   Sbazar API (phrase=AirPods): 10 лотов в ответе, с ценой: 7, новых: 0
-[15:19:22 +205s] Sbazar API: phrase=Garmin
-[15:19:22 +205s]   Sbazar API (phrase=Garmin): 10 лотов в ответе, с ценой: 8, новых: 1
-[15:19:22 +205s]   ⊘ уже проверялся в этом прогоне: Prodám hodinky Garmin Vívoactive 3
-[15:19:22 +205s] Sbazar API: phrase=GoPro
-[15:19:22 +206s]   Sbazar API (phrase=GoPro): 10 лотов в ответе, с ценой: 5, новых: 1
-[15:19:22 +206s]   × Opel Insignia, 1.6 CDTI/Bussines Edition/DPH/: нерелевантный товар «opel»
-[15:19:22 +206s] Sbazar API: phrase=Insta360
-[15:19:22 +206s]   Sbazar API (phrase=Insta360): 6 лотов в ответе, с ценой: 6, новых: 0
-[15:19:22 +206s] Sbazar API: phrase=projektor
-[15:19:23 +206s]   Sbazar API (phrase=projektor): 10 лотов в ответе, с ценой: 4, новых: 4
-[15:19:23 +206s]   → лот: Projektor Epson + plátno (4900 Kč)
-[15:19:23 +207s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:23 +207s]   → лот: Projektor Optoma VDHDGU -320726 (2990 Kč)
-[15:19:24 +207s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:24 +207s]   → лот: Projektor - DLP, laser - Optoma HZ146X (9400 Kč)
-[15:19:25 +209s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:25 +209s]   → лот: Projektor VANKYO Performance H300A + příslušenství (2299 Kč)
-[15:19:26 +209s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:26 +209s] Sbazar API: phrase=Steam Deck
-[15:19:26 +210s]   Sbazar API (phrase=Steam Deck): 10 лотов в ответе, с ценой: 10, новых: 0
-[15:19:26 +210s] Sbazar API: phrase=Nintendo Switch
-[15:19:26 +210s]   Sbazar API (phrase=Nintendo Switch): 10 лотов в ответе, с ценой: 7, новых: 4
-[15:19:26 +210s]   → лот: GPD WIN 3 kapesní herní PC s WIN 11, 1TB, 16GB (14900 Kč)
-[15:19:27 +211s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:27 +211s]   → лот: Nintendo Switch (2500 Kč)
-[15:19:28 +212s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:28 +212s]   → лот: Nintendo SWITCH V1 - dobré sériové číslo - úprava (4000 Kč)
-[15:19:29 +213s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:29 +213s]   → лот: NINTENDO SWITCH + 32GB (3499 Kč)
-[15:19:30 +214s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:30 +214s] Sbazar API: phrase=Dyson
-[15:19:30 +214s]   Sbazar API (phrase=Dyson): 10 лотов в ответе, с ценой: 10, новых: 3
-[15:19:30 +214s]   → лот: Sušič rukou dyson airblade (24850 Kč)
-[15:19:31 +215s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:31 +215s]   → лот: Dyson G1 Wash (4000 Kč)
-[15:19:32 +216s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:32 +216s]   → лот: Sluchátka Dyson Ontrac WP02 (3800 Kč)
-[15:19:33 +217s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:33 +217s] Sbazar API: phrase=MacBook
-[15:19:33 +217s]   Sbazar API (phrase=MacBook): 10 лотов в ответе, с ценой: 10, новых: 3
-[15:19:33 +217s]   → лот: MacBook Neo (15000 Kč)
-[15:19:34 +218s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:34 +218s]   → лот: Apple MacBook Pro15 Retina i7, 16 GB RAM (8000 Kč)
-[15:19:36 +219s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:36 +219s]   → лот: MacBook PRO 14 (16900 Kč)
-[15:19:37 +220s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:37 +220s] Sbazar API: phrase=iPad
-[15:19:37 +220s]   Sbazar API (phrase=iPad): 10 лотов в ответе, с ценой: 7, новых: 1
-[15:19:37 +220s]   → лот: iPad a16 256 gb (12499 Kč)
-[15:19:38 +222s]   — пропускаю (недостаточно статистики по модели n < 3)
-[15:19:38 +222s] Проход завершён за 222 с. Ключей статистики: 1091
+[15:31:38 +26s]   → лот: ⭐ HP AiO 23" HP ProOne 400 G1, i3, 4GB, SSD 240GB ⭐ (2200 Kč)
+[15:31:39 +27s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:31:39 +27s] Bazoš поиск: Ray-Ban Meta
+[15:31:41 +29s]   Bazoš [Ray-Ban Meta]: 10 карточек, новых: 1
+[15:31:41 +29s]   → лот: Chytré brýle Ray-Ban Meta Wayfarer (Transitions) (10000 Kč)
+[15:31:42 +30s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:31:42 +30s] Bazoš поиск: DJI
+[15:31:44 +32s]   Bazoš [DJI]: 10 карточек, новых: 1
+[15:31:44 +32s]   → лот: Sony ZV-E1 + příslušenství (48000 Kč)
+[15:31:45 +34s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:31:45 +34s] Bazoš поиск: Avata
+[15:31:47 +35s]   Bazoš [Avata]: 10 карточек, новых: 6
+[15:31:47 +35s]   → лот: Herní PC - 12 jader,12GB grafická karta RTX,Windows 11 (11990 Kč)
+[15:31:48 +36s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:31:48 +36s]   → лот: Herní PC - 7600 3.8 GHz, GTX 1070 8GB ( podobná RTX 3060) (6990 Kč)
+[15:31:49 +37s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:31:49 +37s]   → лот: Herní PC - Intel Core i5, AMD RX 570 8 GB( podobná RTX 3050) (4990 Kč)
+[15:31:49 +37s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:31:49 +37s]   → лот: Pico 4 Enterprise: VR brýle (15000 Kč)
+[15:31:50 +38s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:31:50 +38s]   → лот: 2x vstupenky Praha: Filmová hudba z Hollywoodu (14.2.2027) (2500 Kč)
+[15:31:51 +39s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:31:51 +39s]   → лот: Herní pc (5900 Kč)
+[15:31:52 +40s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:31:52 +40s] Bazoš поиск: Mini 4
+[15:31:54 +42s]   Bazoš [Mini 4]: 10 карточек, новых: 1
+[15:31:54 +42s]   → лот: Predam NOVY mini 4G WiFi modem – funkcne aj pre O2 CONNECT (1750 Kč)
+[15:31:55 +43s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:31:55 +43s] Bazoš поиск: PlayStation 5
+[15:31:56 +44s]   Bazoš [PlayStation 5]: 10 карточек, новых: 0
+[15:31:56 +44s] Bazoš поиск: PS5
+[15:31:56 +44s]   Bazoš [PS5]: 10 карточек, новых: 1
+[15:31:56 +44s]   → лот: Samsung QE65S95B 65" QD-OLED 4K+SlimFit držák+ Philips Hue (25900 Kč)
+[15:31:57 +45s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:31:57 +45s] Bazoš поиск: Meta Quest
+[15:31:59 +47s]   Bazoš [Meta Quest]: 10 карточек, новых: 0
+[15:31:59 +47s] Bazoš поиск: Oculus
+[15:32:01 +49s]   Bazoš [Oculus]: 10 карточек, новых: 2
+[15:32:01 +49s]   → лот: Oculs Quest OLED 128GB +hry, kompletní balení, super stav (3900 Kč)
+[15:32:01 +49s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:01 +49s]   → лот: Oculus GO 64GB (1800 Kč)
+[15:32:02 +50s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:02 +50s] Bazoš поиск: Apple Watch
+[15:32:03 +51s]   Bazoš [Apple Watch]: 10 карточек, новых: 1
+[15:32:03 +51s]   → лот: Tissot Seastar T1204171104102 (3000 Kč)
+[15:32:04 +52s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:04 +52s] Bazoš поиск: AirPods
+[15:32:05 +53s]   Bazoš [AirPods]: 10 карточек, новых: 2
+[15:32:05 +53s]   → лот: Apple AirPods 5 – nové, záruka do 11/2028 (TSBOHEMIA) (2500 Kč)
+[15:32:06 +54s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:06 +54s]   × iPhone 15, baterie 100%: отдельная батарея/аккумулятор в заголовке
+[15:32:06 +54s] Bazoš поиск: Garmin
+[15:32:07 +55s]   Bazoš [Garmin]: 10 карточек, новых: 4
+[15:32:07 +55s]   → лот: VW UP / CUP / 5DVR / 1.0i / 55KW / KLIMA / PANORAMA / TOP (119900 Kč)
+[15:32:08 +56s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:08 +56s]   → лот: Specialista chytrých hodinek (Garmin) v Helveti (Praha 7) (50000 Kč)
+[15:32:10 +58s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:10 +58s]   → лот: Multisportovní GPS hodinky Garmin Forerunner 735XT (2500 Kč)
+[15:32:11 +59s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:11 +59s]   → лот: Bianchi Oltre XR4 (92000 Kč)
+[15:32:12 +60s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:12 +60s] Bazoš поиск: GoPro
+[15:32:13 +61s]   Bazoš [GoPro]: 10 карточек, новых: 0
+[15:32:13 +61s] Bazoš поиск: Insta360
+[15:32:15 +63s]   Bazoš [Insta360]: 10 карточек, новых: 3
+[15:32:15 +63s]   → лот: nová Insta360 X6 Essential Bundle kamera (12500 Kč)
+[15:32:16 +64s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:16 +64s]   → лот: Insta360 Luna Ultra – nová, nerozbalená, v originální fólii (12999 Kč)
+[15:32:17 +65s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:17 +65s]   → лот: Insta360 Luna Ultra + variabilní ND filtr NiSi | Jako nová (13990 Kč)
+[15:32:18 +66s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:18 +66s] Bazoš поиск: projektor
+[15:32:19 +67s]   Bazoš [projektor]: 10 карточек, новых: 5
+[15:32:19 +67s]   → лот: YABER L2 Plus Full HD projektor, JBL, Netflix (2999 Kč)
+[15:32:20 +68s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:20 +68s]   → лот: Magcubic Hy320PRO | Android 14 | Wi-Fi 6 (1690 Kč)
+[15:32:21 +69s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:21 +69s]   → лот: Projektor - DLP, laser - Optoma HZ146X (9400 Kč)
+[15:32:22 +70s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:22 +70s]   → лот: BlueRay OPPO BDP 93, jako nový, kompletní balení (14990 Kč)
+[15:32:22 +70s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:22 +70s]   → лот: Projektor Yaber Buffalo U5 LCD, WXGA (2000 Kč)
+[15:32:23 +71s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:23 +71s] Bazoš поиск: Steam Deck
+[15:32:24 +72s]   Bazoš [Steam Deck]: 10 карточек, новых: 1
+[15:32:24 +72s]   → лот: Retroid Pocket 6 12gb (9000 Kč)
+[15:32:25 +73s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:25 +73s] Bazoš поиск: Nintendo Switch
+[15:32:26 +74s]   Bazoš [Nintendo Switch]: 10 карточек, новых: 0
+[15:32:26 +74s] Bazoš поиск: Dyson
+[15:32:28 +76s]   Bazoš [Dyson]: 10 карточек, новых: 7
+[15:32:28 +76s]   → лот: Podlahová myčka / mop Dyson Wash G1 (5900 Kč)
+[15:32:29 +77s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:29 +77s]   → лот: Sluchatka Dyson (4500 Kč)
+[15:32:30 +78s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:30 +78s]   → лот: Robotický vysavač Dyson (11990 Kč)
+[15:32:31 +79s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:31 +79s]   → лот: Nástavec na vytírání Dyson Originální Submarine (1699 Kč)
+[15:32:32 +80s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:32 +80s]   → лот: DYSON DC 32 STOWAWAY (3500 Kč)
+[15:32:33 +81s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:33 +81s]   → лот: DYSON WC 04 (3500 Kč)
+[15:32:33 +81s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:33 +81s]   → лот: Dyson DC29 Exclusive (1999 Kč)
+[15:32:34 +82s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:34 +82s] Bazoš поиск: MacBook
+[15:32:35 +83s]   Bazoš [MacBook]: 10 карточек, новых: 0
+[15:32:35 +83s] Bazoš поиск: iPad
+[15:32:35 +83s]   Bazoš [iPad]: 10 карточек, новых: 1
+[15:32:35 +83s]   → лот: TCL TAB A1 Plus NXTPAPER 6GB/256GB Grey + pen + flip case (6490 Kč)
+[15:32:37 +85s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:37 +85s] Sbazar API: category_id=94
+[15:32:37 +86s]   Sbazar API (category_id=94): 20 лотов в ответе, с ценой: 16, новых: 11
+[15:32:37 +86s]   → лот: IPHONE 14 PLUS - 128GB - PURPLE - 89% - TOP STAV (7999 Kč)
+[15:32:42 +90s]   📈 Bazoš/Sbazar: iphone|14|plus|128gb (19 лотов, медиана 8499 Kč)
+[15:32:43 +91s]   ответила модель: gemini-3.5-flash-lite (deal_score=4, should_notify=False)
+[15:32:43 +91s]   ⛔ цена 7999 > 72% скорректированного рынка (8499 Kč) — should_notify=false
+[15:32:43 +91s]   — пропускаю (цена 7999 > 72% рынка 8499 (скорректирован по медиане))
+[15:32:43 +91s]   → лот: Suunto Race 2 (7777 Kč)
+[15:32:44 +92s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:44 +92s]   → лот: NOVÝ Samsung Galaxy Z Fold 8 Ultra 5G 16GB RAM 1TB (45000 Kč)
+[15:32:45 +93s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:32:45 +93s]   → лот: iPhone 13 - 256GB - 100% - 12M ZÁRUKA (9490 Kč)
+[15:32:46 +94s]   📈 Bazoš/Sbazar: iphone|13||256gb (8 лотов, медиана 6975 Kč)
+[15:32:48 +96s]   ответила модель: gemini-3.5-flash-lite (deal_score=1, should_notify=False)
+[15:32:48 +96s]   ⛔ цена 9490 > 72% скорректированного рынка (6500 Kč) — should_notify=false
+[15:32:48 +96s]   — пропускаю (цена 9490 > 72% рынка 6500 (скорректирован по медиане))
+[15:32:48 +96s]   → лот: iPhone 14 Pro Max - 512 GB - 100% - 12M ZÁRUKA (15490 Kč)
+[15:32:49 +97s]   📈 Bazoš/Sbazar: iphone|14|max,pro|512gb (9 лотов, медиана 13900 Kč)
+[15:32:51 +99s]   ответила модель: gemini-3.5-flash-lite (deal_score=4, should_notify=False)
+[15:32:51 +99s]   ⛔ цена 15490 > 72% скорректированного рынка (13900 Kč) — should_notify=false
+[15:32:51 +99s]   — пропускаю (цена 15490 > 72% рынка 13900 (скорректирован по медиане))
+[15:32:51 +99s]   → лот: Prodam Apple iPhone 12 mini 128gb blue s novou bat (2999 Kč)
+[15:32:52 +100s]   📈 Bazoš/Sbazar: iphone|12|mini|128gb (24 лотов, медиана 5500 Kč)
+[15:32:58 +106s]   ответила модель: gemini-3.5-flash-lite (deal_score=9, should_notify=True)
+[15:32:58 +106s]   ✅ СУПЕРВЫГОДА — отправляю в Telegram
+[15:32:59 +107s]   🛣 дистанция по трассе до České Budějovice: ~200 км (сохранено в БД)
+[15:33:00 +108s]   фото: HTTP 401 при скачивании
+[15:33:00 +108s]   sendPhoto не удался — отправляю то же сообщение текстом (sendMessage)
+[15:33:01 +109s]   → лот: Samsung galaxy A53 5g 8/256gb (3000 Kč)
+[15:33:01 +109s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:01 +109s]   → лот: Realme GT Neo2 5G 12 GB / 256 GB (2690 Kč)
+[15:33:02 +110s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:02 +110s]   → лот: Chytré hodinky Xiaomi watch 2 pro (3400 Kč)
+[15:33:03 +111s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:03 +111s]   → лот: Prodám hodinky Garmin Vívoactive 3 (1800 Kč)
+[15:33:04 +112s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:04 +112s]   → лот: Amazfit TRex 3  výborný stav, kompletní balení (3990 Kč)
+[15:33:05 +113s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:05 +113s] Sbazar API: category_id=30
+[15:33:05 +113s]   Sbazar API (category_id=30): 20 лотов в ответе, с ценой: 10, новых: 6
+[15:33:05 +113s]   → лот: i5 11400F, 16GB, 1TB SSD, Radeon RX7700 XT 12GB (16999 Kč)
+[15:33:06 +114s]   🌐 n < 3 — живой поиск цен: «radeon 7700 xt 16»
+[15:33:09 +117s]   🌐 мало совпадений — запасной поиск по ядру: «radeon 7700»
+[15:33:12 +120s]   🌐 радарная выборка по ядру: 6 цен, ориентир ~10495 Kč
+[15:33:14 +122s]   ответила модель: gemini-3.5-flash-lite (deal_score=5, should_notify=False)
+[15:33:14 +122s]   📡 радар (n < 3): цена 16999 Kč выше 65% ориентира аналогов (10495 Kč) — пропускаю
+[15:33:14 +122s]   — пропускаю (мало данных (n < 3) и цена недостаточно низкая относительно аналогов)
+[15:33:14 +122s]   ⊘ уже проверялся в этом прогоне: Suunto Race 2
+[15:33:14 +122s]   → лот: GoPro HERO13 Black Polar White Limited Edition (8490 Kč)
+[15:33:15 +123s]   📈 Bazoš/Sbazar: gopro|13||- (23 лотов, медиана 7900 Kč)
+[15:33:27 +135s]   ответила модель: gemini-3.5-flash-lite (deal_score=3, should_notify=False)
+[15:33:27 +135s]   ⛔ цена 8490 > 72% скорректированного рынка (7900 Kč) — should_notify=false
+[15:33:27 +135s]   — пропускаю (цена 8490 > 72% рынка 7900 (скорректирован по медиане))
+[15:33:27 +135s]   × Samsung S80A 32  4K UHD, HDR10+DisplayPort kabel: аксессуар в заголовке «kabel»
+[15:33:27 +135s]   → лот: Dell 4jádro i5 10310U, 16GB, 512GB SSD -rok záruka (7499 Kč)
+[15:33:28 +136s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:28 +136s]   → лот: 14 jádrový Dell i7 12700H, 16GB DDR5,RTX3050Ti 4GB (20999 Kč)
+[15:33:29 +137s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:29 +137s] Sbazar API: phrase=Ray-Ban Meta
+[15:33:29 +137s]   Sbazar API (phrase=Ray-Ban Meta): 3 лотов в ответе, с ценой: 3, новых: 0
+[15:33:29 +137s] Sbazar API: phrase=DJI
+[15:33:29 +137s]   Sbazar API (phrase=DJI): 10 лотов в ответе, с ценой: 9, новых: 1
+[15:33:29 +137s]   → лот: Dji SET 3x (7490 Kč)
+[15:33:30 +138s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:30 +138s] Sbazar API: phrase=Avata
+[15:33:31 +139s]   Sbazar API (phrase=Avata): 10 лотов в ответе, с ценой: 4, новых: 0
+[15:33:31 +139s] Sbazar API: phrase=Mini 4
+[15:33:31 +139s]   Sbazar API (phrase=Mini 4): 10 лотов в ответе, с ценой: 9, новых: 2
+[15:33:31 +139s]   → лот: Fujifilm Instax Mini Evo  černý + album +20 fotek (4000 Kč)
+[15:33:32 +140s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:32 +140s]   → лот: Philips SimplyGo Mini - kyslíkový koncentrátor (29999 Kč)
+[15:33:33 +141s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:33 +141s] Sbazar API: phrase=PlayStation 5
+[15:33:33 +141s]   Sbazar API (phrase=PlayStation 5): 10 лотов в ответе, с ценой: 9, новых: 0
+[15:33:33 +141s] Sbazar API: phrase=PS5
+[15:33:34 +142s]   Sbazar API (phrase=PS5): 10 лотов в ответе, с ценой: 4, новых: 0
+[15:33:34 +142s] Sbazar API: phrase=Meta Quest
+[15:33:34 +142s]   Sbazar API (phrase=Meta Quest): 10 лотов в ответе, с ценой: 9, новых: 1
+[15:33:34 +142s]   → лот: Meta Quest 3 512 GB (6000 Kč)
+[15:33:35 +143s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:35 +143s] Sbazar API: phrase=Oculus
+[15:33:35 +143s]   Sbazar API (phrase=Oculus): 5 лотов в ответе, с ценой: 3, новых: 1
+[15:33:35 +143s]   → лот: Oculs Quest OLED 128GB + hry, komplet, super stav (3900 Kč)
+[15:33:36 +144s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:36 +144s] Sbazar API: phrase=Apple Watch
+[15:33:36 +144s]   Sbazar API (phrase=Apple Watch): 10 лотов в ответе, с ценой: 8, новых: 0
+[15:33:36 +144s] Sbazar API: phrase=AirPods
+[15:33:36 +144s]   Sbazar API (phrase=AirPods): 10 лотов в ответе, с ценой: 7, новых: 0
+[15:33:36 +144s] Sbazar API: phrase=Garmin
+[15:33:36 +144s]   Sbazar API (phrase=Garmin): 10 лотов в ответе, с ценой: 8, новых: 1
+[15:33:36 +144s]   ⊘ уже проверялся в этом прогоне: Prodám hodinky Garmin Vívoactive 3
+[15:33:36 +144s] Sbazar API: phrase=GoPro
+[15:33:37 +145s]   Sbazar API (phrase=GoPro): 10 лотов в ответе, с ценой: 5, новых: 1
+[15:33:37 +145s]   × Mercedes-Benz Třídy C, 300T 4Matic AMG Distronic 3: нерелевантный товар «mercedes»
+[15:33:37 +145s] Sbazar API: phrase=Insta360
+[15:33:37 +145s]   Sbazar API (phrase=Insta360): 6 лотов в ответе, с ценой: 6, новых: 0
+[15:33:37 +145s] Sbazar API: phrase=projektor
+[15:33:37 +145s]   Sbazar API (phrase=projektor): 10 лотов в ответе, с ценой: 4, новых: 4
+[15:33:37 +145s]   → лот: Projektor Epson + plátno (4900 Kč)
+[15:33:38 +146s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:38 +146s]   → лот: Projektor Optoma VDHDGU -320726 (2990 Kč)
+[15:33:39 +147s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:39 +147s]   → лот: Projektor - DLP, laser - Optoma HZ146X (9400 Kč)
+[15:33:40 +148s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:40 +148s]   → лот: Projektor VANKYO Performance H300A + příslušenství (2299 Kč)
+[15:33:41 +149s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:41 +149s] Sbazar API: phrase=Steam Deck
+[15:33:41 +149s]   Sbazar API (phrase=Steam Deck): 10 лотов в ответе, с ценой: 10, новых: 0
+[15:33:41 +149s] Sbazar API: phrase=Nintendo Switch
+[15:33:41 +150s]   Sbazar API (phrase=Nintendo Switch): 10 лотов в ответе, с ценой: 7, новых: 4
+[15:33:41 +150s]   → лот: GPD WIN 3 kapesní herní PC s WIN 11, 1TB, 16GB (14900 Kč)
+[15:33:42 +150s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:42 +150s]   → лот: Nintendo Switch (2500 Kč)
+[15:33:43 +151s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:43 +151s]   → лот: NINTENDO SWITCH + 32GB (3499 Kč)
+[15:33:44 +152s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:44 +152s]   → лот: Nintendo SWITCH V1 - dobré sériové číslo - úprava (4000 Kč)
+[15:33:45 +153s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:45 +153s] Sbazar API: phrase=Dyson
+[15:33:46 +154s]   Sbazar API (phrase=Dyson): 10 лотов в ответе, с ценой: 10, новых: 3
+[15:33:46 +154s]   → лот: Sušič rukou dyson airblade (24850 Kč)
+[15:33:46 +154s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:46 +154s]   → лот: Dyson G1 Wash (4000 Kč)
+[15:33:47 +155s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:47 +155s]   → лот: Sluchátka Dyson Ontrac WP02 (3800 Kč)
+[15:33:48 +156s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:48 +156s] Sbazar API: phrase=MacBook
+[15:33:49 +157s]   Sbazar API (phrase=MacBook): 10 лотов в ответе, с ценой: 10, новых: 3
+[15:33:49 +157s]   → лот: MacBook Neo (15000 Kč)
+[15:33:50 +158s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:50 +158s]   → лот: Apple MacBook Pro15 Retina i7, 16 GB RAM (8000 Kč)
+[15:33:51 +159s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:51 +159s]   → лот: MacBook PRO 14 (16900 Kč)
+[15:33:52 +160s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:52 +160s] Sbazar API: phrase=iPad
+[15:33:52 +160s]   Sbazar API (phrase=iPad): 10 лотов в ответе, с ценой: 7, новых: 1
+[15:33:52 +160s]   → лот: iPad a16 256 gb (12499 Kč)
+[15:33:53 +161s]   — пропускаю (недостаточно статистики по модели n < 3)
+[15:33:53 +161s] Проход завершён за 161 с. Ключей статистики: 1093
