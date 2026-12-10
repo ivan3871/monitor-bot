@@ -298,6 +298,13 @@ def db_connect():
     if "fp_ts" not in cols:
         conn.execute("ALTER TABLE seen ADD COLUMN fp_ts INTEGER")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_seen_fp ON seen(fingerprint)")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS city_distances (
+            city_norm TEXT PRIMARY KEY,
+            km INTEGER,
+            ts INTEGER
+        )
+    """)
     conn.commit()
     return conn
 
@@ -341,6 +348,131 @@ def db_mark(conn, ad_id, fingerprint=None):
         conn.commit()
     except Exception as e:
         log("  ⚠ ошибка записи в базу (id=%s): %s" % (ad_id, e))
+
+
+# ------------------ РАССТОЯНИЕ ПО ТРАССЕ (КЭШ В БД) ---------------
+HOME_CITY_NAME = "Mladá Boleslav"
+HOME_LAT = 50.4113
+HOME_LON = 14.9032
+NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
+OSRM_ROUTE_URL = "https://router.project-osrm.org/route/v1/driving/{lon1},{lat1};{lon2},{lat2}"
+GEO_TIMEOUT = 4
+
+
+def _clean_city_query(city_raw):
+    if not city_raw:
+        return ""
+    c = city_raw.split("·")[0].strip()
+    c = re.sub(r"\b\d{3}\s?\d{2}\b", "", c)
+    c = re.sub(r"\b(?:okres|kraj|město|mesto)\b.*", "", c, flags=re.I)
+    c = re.split(r"[,\(\)/]", c)[0]
+    c = re.sub(r"\s+-\s+.*$", "", c)
+    c = re.sub(r"\s+", " ", c).strip(" -.,")
+    return c
+
+
+def _city_norm_key(city_clean):
+    s = unicodedata.normalize("NFKD", (city_clean or "").lower())
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _db_get_city_km(conn, city_norm):
+    if conn is None or not city_norm:
+        return False, None
+    try:
+        row = conn.execute("SELECT km FROM city_distances WHERE city_norm=?", (city_norm,)).fetchone()
+        if row is not None:
+            return True, row[0]
+    except Exception:
+        pass
+    return False, None
+
+
+def _db_set_city_km(conn, city_norm, km):
+    if DRY_RUN or conn is None or not city_norm:
+        return
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO city_distances (city_norm, km, ts) VALUES (?, ?, ?)",
+            (city_norm, km, int(time.time())),
+        )
+        conn.commit()
+    except Exception:
+        pass
+
+
+def get_road_distance_km(city_raw, conn=None):
+    """Возвращает расстояние по трассе в км от Mladá Boleslav до city_raw или None.
+    Результат (включая неудачи) кэшируется в таблице city_distances в SQLite."""
+    clean = _clean_city_query(city_raw)
+    if not clean:
+        return None
+    norm = _city_norm_key(clean)
+    if not norm:
+        return None
+    if norm in ("mlada boleslav", "kosmonosy"):
+        return 0
+
+    found, cached_km = _db_get_city_km(conn, norm)
+    if found:
+        return cached_km
+
+    if DRY_RUN:
+        return None
+
+    try:
+        check_time_budget("geo_distance")
+        r = requests.get(
+            NOMINATIM_URL,
+            params={"q": "%s, Czechia" % clean, "format": "json", "limit": 1, "countrycodes": "cz"},
+            headers={"User-Agent": "monitor-bot-cz/1.0 (personal-use)"},
+            timeout=GEO_TIMEOUT,
+        )
+        if r.status_code != 200:
+            return None
+        places = r.json()
+        if not places:
+            _db_set_city_km(conn, norm, None)
+            return None
+        lat = float(places[0]["lat"])
+        lon = float(places[0]["lon"])
+
+        route_url = OSRM_ROUTE_URL.format(lon1=HOME_LON, lat1=HOME_LAT, lon2=lon, lat2=lat)
+        rr = requests.get(
+            route_url,
+            params={"overview": "false"},
+            headers={"User-Agent": "monitor-bot-cz/1.0 (personal-use)"},
+            timeout=GEO_TIMEOUT,
+        )
+        if rr.status_code != 200:
+            return None
+        rdata = rr.json()
+        routes = rdata.get("routes") or []
+        if not routes or "distance" not in routes[0]:
+            _db_set_city_km(conn, norm, None)
+            return None
+        km = int(round(float(routes[0]["distance"]) / 1000.0))
+        _db_set_city_km(conn, norm, km)
+        log("  🛣 дистанция по трассе до %s: ~%d км (сохранено в БД)" % (clean, km))
+        return km
+    except TimeBudgetExceeded:
+        raise
+    except Exception as e:
+        log("  🛣 не удалось посчитать дистанцию для «%s»: %s" % (clean, type(e).__name__))
+        return None
+
+
+def format_location_line(city_raw, conn=None):
+    city = (city_raw or "").strip()
+    if not city:
+        return "—"
+    km = get_road_distance_km(city, conn=conn)
+    if km is None:
+        return city
+    if km == 0:
+        return "%s (рядом, ~0 км от %s)" % (city, HOME_CITY_NAME)
+    return "%s (~%d км по трассе от %s)" % (city, km, HOME_CITY_NAME)
 
 
 # ---------------------------- ОТПЕЧАТОК ---------------------------
@@ -1615,26 +1747,36 @@ def _sbazar_item_to_ad(item):
     else:
         url = "https://www.sbazar.cz/inzerat/%s" % raw_id
 
+    def _pick_loc_str(val, depth=0):
+        if depth > 3 or val is None:
+            return ""
+        if isinstance(val, str):
+            s = val.strip()
+            return s if len(s) >= 2 else ""
+        if isinstance(val, dict):
+            for kk in ("municipality", "city", "town", "name", "district", "region", "title", "address"):
+                res = _pick_loc_str(val.get(kk), depth + 1)
+                if res:
+                    return res
+        if isinstance(val, list):
+            for el in val[:3]:
+                res = _pick_loc_str(el, depth + 1)
+                if res:
+                    return res
+        return ""
+
+    city = ""
+    for k in ("locality", "city", "location", "region", "district", "municipality", "address", "premise", "seller"):
+        city = _pick_loc_str(item.get(k))
+        if city:
+            break
+
     desc_parts = []
-    for k in ("description", "premise", "locality"):
+    for k in ("description", "premise"):
         v = item.get(k)
         if isinstance(v, str) and v.strip():
             desc_parts.append(v.strip())
     description = " ".join(desc_parts)
-
-    city = ""
-    for k in ("locality", "city", "location"):
-        v = item.get(k)
-        if isinstance(v, str) and v.strip():
-            city = v.strip()
-            break
-        if isinstance(v, dict):
-            for kk in ("name", "city", "title"):
-                if isinstance(v.get(kk), str) and v[kk].strip():
-                    city = v[kk].strip()
-                    break
-            if city:
-                break
 
     photo = None
     images = item.get("images")
@@ -1670,6 +1812,56 @@ def parse_sbazar_api(data):
         if ad:
             ads.append(ad)
     return ads, len(items)
+
+
+def parse_detail_sbazar(html):
+    """Добирает город и полное описание со страницы объявления Sbazar (JSON-LD / meta / HTML)."""
+    soup = BeautifulSoup(html, "html.parser")
+    city = ""
+    desc = ""
+
+    for sc in soup.find_all("script", type="application/ld+json"):
+        raw = (sc.string if sc.string else sc.get_text()) or ""
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            data = json.loads(raw)
+        except Exception:
+            continue
+        for d in walk_json(data, limit=5000):
+            if not desc and isinstance(d.get("description"), str) and len(d["description"].strip()) > 10:
+                desc = d["description"].strip()
+            if not city:
+                area = d.get("areaServed") or d.get("availableAtOrFrom") or d.get("address") or d.get("location")
+                if isinstance(area, str) and area.strip():
+                    city = area.strip()
+                elif isinstance(area, dict):
+                    addr = area.get("address") if isinstance(area.get("address"), dict) else area
+                    for kk in ("addressLocality", "name", "addressRegion"):
+                        if isinstance(addr.get(kk), str) and addr[kk].strip():
+                            city = addr[kk].strip()
+                            break
+
+    og_title = soup.find("meta", attrs={"property": "og:title"})
+    if not city and og_title and og_title.get("content"):
+        # Формат og:title на Sbazar: "PS4 - Bučovice - Bazar"
+        parts = [p.strip() for p in og_title["content"].split(" - ") if p.strip()]
+        if len(parts) >= 3 and parts[-1].lower() in ("bazar", "sbazar", "sbazar.cz"):
+            city = parts[-2]
+
+    og_desc = soup.find("meta", attrs={"property": "og:description"}) or soup.find("meta", attrs={"name": "description"})
+    if og_desc and og_desc.get("content"):
+        od = og_desc["content"].strip()
+        if not city:
+            m_okres = re.search(r"\bv\s+okrese\s+([^,\.]+)", od, re.I)
+            if m_okres:
+                city = m_okres.group(1).strip()
+        if not desc:
+            m_popis = re.search(r"Popis:\s*(.+)$", od, re.I)
+            desc = m_popis.group(1).strip() if m_popis else od
+
+    return re.sub(r"\s+", " ", desc).strip()[:3000], city.strip()
 
 
 def run_cycle_sbazar(conn, prices_data, phone_state):
@@ -2399,7 +2591,7 @@ def tg_header(ad):
     return "🔥 [Bazoš] %s" % ad["title"]
 
 
-def tg_deal(ad, g, photo, bazos_stats=None, low_price_warn=False):
+def tg_deal(ad, g, photo, bazos_stats=None, low_price_warn=False, conn=None):
     market = int(g["estimated_market_used_czk"])
     saving = market - ad["price"]
     if bazos_stats:
@@ -2410,10 +2602,11 @@ def tg_deal(ad, g, photo, bazos_stats=None, low_price_warn=False):
     warn = ""
     if low_price_warn:
         warn = "\n⚠️ Низкая цена — проверить при встрече."
+    loc_line = format_location_line(ad.get("city"), conn=conn)
     text = ("%s\n\n💰 Цена: %s Kč\n📊 Рынок (б/у): ~%s Kč\n💸 Экономия: ~%s Kč (%d%%)\n"
             "⭐ Оценка: %s/10\n📍 %s%s\n\n%s\n\n🔗 %s%s") % (
         tg_header(ad), ad["price"], market, saving, round(saving * 100 / market) if market else 0,
-        g.get("deal_score"), ad["city"] or "—", extra, g.get("summary_ru", ""), ad["url"], warn)
+        g.get("deal_score"), loc_line, extra, g.get("summary_ru", ""), ad["url"], warn)
     if photo:
         if tg_send_photo_file(ad, photo, text[:1000]):
             return True
@@ -2446,6 +2639,19 @@ def evaluate(conn, ad, sb=None, prices_data=None):
     if src == "sbazar":
         photo = ad.get("photo")
         desc = ad.get("snippet", "") or ""
+        if not ad.get("city") or len(desc) < 25:
+            try:
+                r_sb = fetch(ad["url"], referer=SBAZAR_BASE)
+                if r_sb.status_code == 200 and r_sb.text:
+                    detail_desc, detail_city = parse_detail_sbazar(r_sb.text)
+                    if detail_desc and len(detail_desc) > len(desc):
+                        desc = detail_desc
+                    if detail_city and not ad.get("city"):
+                        ad["city"] = detail_city
+            except (RateLimited, TimeBudgetExceeded):
+                raise
+            except Exception as e:
+                log("  ⚠ Sbazar деталь не открылась: %s" % type(e).__name__)
         full_text = "%s\n%s" % (ad.get("title", ""), desc)
         ok, reason = hard_prefilter({"title": ad["title"], "snippet": desc, "price": ad["price"]})
         if not ok:
@@ -2473,7 +2679,7 @@ def evaluate(conn, ad, sb=None, prices_data=None):
             low_price_warn = _low_price_flag(ad, g)
             log("  ✅ СУПЕРВЫГОДА — отправляю в Telegram%s" % (
                 " (с пометкой «Низкая цена»)" if low_price_warn else ""))
-            sent = tg_deal(ad, g, photo, bazos_stats, low_price_warn=low_price_warn)
+            sent = tg_deal(ad, g, photo, bazos_stats, low_price_warn=low_price_warn, conn=conn)
             if sent:
                 db_mark(conn, ad["id"], fingerprint=fp)
             else:
@@ -2539,7 +2745,7 @@ def evaluate(conn, ad, sb=None, prices_data=None):
         low_price_warn = _low_price_flag(ad, g)
         log("  ✅ СУПЕРВЫГОДА — отправляю в Telegram%s" % (
             " (с пометкой «Низкая цена»)" if low_price_warn else ""))
-        sent = tg_deal(ad, g, photo, bazos_stats, low_price_warn=low_price_warn)
+        sent = tg_deal(ad, g, photo, bazos_stats, low_price_warn=low_price_warn, conn=conn)
         if sent:
             db_mark(conn, ad["id"], fingerprint=fp)
         else:
