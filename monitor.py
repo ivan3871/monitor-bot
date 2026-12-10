@@ -160,6 +160,14 @@ TELEGRAM_MIN_PROFIT_CZK = 1500
 MEDIAN_MAX_ABOVE_RATIO = 0.10   # при n >= 3 оценка рынка не выше медианы + 10%
 MEDIAN_MAX_PRICE_RATIO = 0.72   # при n >= 3: цена лота выше 72% скорректированного рынка -> should_notify=False
 
+# --- Радар редких / дешёвых лотов при малой статистике (n = 1..2) ---
+LOW_STATS_RADAR_ENABLED = True
+LOW_STATS_MIN_PRICE_CZK = 2000
+LOW_STATS_MAX_PRICE_RATIO = 0.65      # цена лота <= 65% от медианы найденных 1-2 аналогов
+LOW_STATS_MIN_DEAL_SCORE = 8
+LOW_STATS_MIN_PROFIT_CZK = 1500
+LOW_STATS_BROAD_SEARCH_ENABLED = True
+
 # --- Живая статистика цен по модели (если в bazos_prices.json n < 3) ---
 LIVE_STATS_ENABLED = True
 LIVE_STATS_MIN_PRICE_CZK = 2000      # дешевле — скорее аксессуар, живой поиск не запускаем
@@ -543,14 +551,12 @@ def extract_model_signature(title):
     if not title:
         return None
     t = title.lower()
-    # Убираем из заголовка встроенную цену ("12 990 Kč"), даты ("05/26") и пары ОЗУ/SSD ("8/256")
     t = re.sub(r"\b\d{1,3}(?:[\s\u00a0.]\d{3})+\s*(?:kč|kc|czk)?\b", " ", t, flags=re.I)
     t = re.sub(r"\b\d{1,2}\s*/\s*2[0-9]\b", " ", t)
     ram_ssd = RAM_SSD_PAIR_RE.search(t)
     t = RAM_SSD_PAIR_RE.sub(lambda m: " %sgb " % m.group(2), t)
 
     t = re.sub(r"[^\w\s]+", " ", t, flags=re.UNICODE)
-    # Разделяем слитные номера моделей и модификаторов: 17pro -> 17 pro, 16pm -> 16 pro max
     t = re.sub(r"\b(\d{1,2})pm\b", r"\1 pro max", t)
     t = re.sub(r"\b(\d{1,2})(pro|max|plus|mini|ultra|air|s)\b", r"\1 \2", t)
 
@@ -570,7 +576,6 @@ def extract_model_signature(title):
         label = ("%stb" % num) if unit.startswith("t") else ("%sgb" % num)
         storage_candidates.append((val_gb, label))
     if storage_candidates:
-        # Берём максимальный объём (чтобы 256GB SSD выигрывал у 16GB RAM)
         storage_candidates.sort(key=lambda x: x[0], reverse=True)
         storage = storage_candidates[0][1]
     elif ram_ssd:
@@ -580,12 +585,10 @@ def extract_model_signature(title):
     mods = set()
     numbers = []
     for i, w in enumerate(words):
-        # Не считаем «pro» из чешского предлога «pro» (например, «vhodné pro GTA 6», «pro děti»)
         if w == "pro" and i > 0 and words[i - 1] in ("vhodne", "vhodné", "urceno", "určeno", "ideální", "idealni", "baterie", "kryt", "obal"):
             continue
         if w == "pro" and i + 1 < len(words) and words[i + 1] in ("gta", "deti", "děti", "zacatecniky", "začátečníky", "dji", "iphone", "ipad", "macbook", "ps5", "xbox", "switch"):
             continue
-        # «se» является модификацией только у iPhone / Apple Watch, иначе это чешский предлог («se zárukou»)
         if w == "se" and device not in ("iphone", "apple watch"):
             continue
         if w in MOD_WORDS:
@@ -595,8 +598,6 @@ def extract_model_signature(title):
         if w in ("mini", "avata", "mavic", "series", "rtx", "gtx", "rx") and i + 1 < len(words) and re.fullmatch(r"\d{1,4}|[xs]", words[i + 1]):
             mods.add("%s %s" % (w, words[i + 1]))
 
-    # Если в заголовке продаётся комплект из нескольких разных устройств (например, Quest 3 + Quest 2),
-    # не формируем сигнатуру, чтобы не портить статистику и живой поиск
     if re.search(r"\bquest\s*3\b", t) and re.search(r"\bquest\s*2\b", t):
         return None
     if re.search(r"\b(?:ps5|playstation\s*5)\b", t) and re.search(r"\bxbox\b", t):
@@ -614,7 +615,6 @@ def extract_model_signature(title):
 
     model = None
     if device == "macbook":
-        # Для MacBook ключевой идентификатор — M-чип (m1, m2, m3 pro...) или год выпуска (2019..2026)
         cm = APPLE_CHIP_RE.search(t)
         if cm:
             model = cm.group(1).lower()
@@ -734,7 +734,6 @@ def signature_key(sig):
 
 # ---------------------- СТАТИСТИКА ЦЕН BAZOŠ ----------------------
 def _sanitize_loaded_prices(data):
-    """Одноразовая очистка устаревших смешанных ключей (insta360 с голой цифрой, macbook без M-чипа/года)."""
     if not isinstance(data, dict):
         return {}, 0
     removed = 0
@@ -823,7 +822,30 @@ def remember_bazos_price(ad, data):
             data.pop(k, None)
 
 
-def lookup_price_stats(title, data):
+def _build_stats_from_prices(prices, key, sig, approximate=False):
+    clean_prices = sorted(int(p) for p in (prices or []) if isinstance(p, int) and p >= MIN_PRICE_CZK)
+    if not clean_prices:
+        return None
+    if len(clean_prices) < 6:
+        ref_price = clean_prices[int((len(clean_prices) - 1) * 0.35)]
+    else:
+        ref_price = int(statistics.median(clean_prices))
+    return {
+        "n": len(clean_prices),
+        "median": ref_price,
+        "raw_median": int(statistics.median(clean_prices)),
+        "min": clean_prices[0],
+        "max": clean_prices[-1],
+        "p25": clean_prices[int(len(clean_prices) * 0.25)],
+        "p75": clean_prices[int(len(clean_prices) * 0.75)],
+        "key": key,
+        "sig": sig,
+        "approximate": bool(approximate),
+        "reliable": len(clean_prices) >= PRICES_STATS_MIN_SAMPLES and not approximate,
+    }
+
+
+def lookup_price_stats(title, data, allow_partial=False):
     if not isinstance(data, dict) or not data:
         return None, None, []
     sig = extract_model_signature(title)
@@ -832,37 +854,25 @@ def lookup_price_stats(title, data):
     key = signature_key(sig)
     bucket = data.get(key)
     if not isinstance(bucket, dict):
-        return None, None, []
+        return None, key, []
     plist = bucket.get("prices") or []
     prices = sorted(int(e["price"]) for e in plist
                     if isinstance(e, dict) and isinstance(e.get("price"), int) and e["price"] >= MIN_PRICE_CZK)
     if len(prices) < PRICES_STATS_MIN_SAMPLES:
+        if allow_partial and prices:
+            return _build_stats_from_prices(prices, key, sig, approximate=True), key, prices
         return None, key, prices
-    # При малой выборке (3..5 лотов) берём консервативный 35-й перцентиль вместо медианы,
-    # чтобы 1-2 завышенных объявления от магазинов/перекупов не раздували «рынок»
-    if len(prices) < 6:
-        ref_price = prices[int((len(prices) - 1) * 0.35)]
-    else:
-        ref_price = int(statistics.median(prices))
-    return {
-        "n": len(prices),
-        "median": ref_price,
-        "raw_median": int(statistics.median(prices)),
-        "min": prices[0],
-        "max": prices[-1],
-        "p25": prices[int(len(prices) * 0.25)],
-        "p75": prices[int(len(prices) * 0.75)],
-        "key": key,
-        "sig": sig,
-    }, key, prices
+    return _build_stats_from_prices(prices, key, sig, approximate=False), key, prices
 
 
 _QUERY_SKIP_MODS = {"amoled", "sapphire", "solar"}
 
 
-def _model_query(sig):
-    """Поисковый запрос по сигнатуре модели: «iphone 16 pro 128» без дублей и маркетинговых слов."""
+def _model_query(sig, broad=False):
+    """Поисковый запрос по сигнатуре модели: точный или запасной широкий без памяти/лишних слов."""
     base = "%s %s" % (sig["device"], sig["model"])
+    if broad:
+        return re.sub(r"\s+", " ", base).strip()
     seen = set(base.lower().split()) | _QUERY_SKIP_MODS
     parts = [base]
     for m in sorted(sig["mods"]):
@@ -924,12 +934,7 @@ def _live_bazos(query):
         return []
 
 
-def fetch_live_market_prices(model_query, prices_data=None, target_key=None):
-    """Быстрый живой поиск цен по модели на Sbazar (JSON API, phrase=..., limit=20) и Bazoš (hledat=...).
-    Мусор отсекается существующим hard_prefilter (аксессуары, сломанные, увод на email и т.д.), затем внутри
-    каждой модели выбрасываются цены ниже LIVE_CLUSTER_MIN_RATIO (35%) медианы кластера (чехлы, скам).
-    Чистые цены записываются в prices_data (bazos_prices.json) под ключами своих моделей.
-    Возвращает список цен именно искомой модели (target_key), либо всех, если target_key не задан."""
+def _collect_live_prices(model_query, prices_data=None, target_key=None):
     ads = _live_sbazar(model_query) + _live_bazos(model_query)
     groups = {}
     have = set()
@@ -955,41 +960,85 @@ def fetch_live_market_prices(model_query, prices_data=None, target_key=None):
     return sorted(result)
 
 
+def fetch_live_market_prices(model_query, prices_data=None, target_key=None):
+    """Быстрый живой поиск цен по модели на Sbazar (JSON API, phrase=..., limit=20) и Bazoš (hledat=...)."""
+    return _collect_live_prices(model_query, prices_data=prices_data, target_key=target_key)
+
+
 def get_market_stats(ad, prices_data):
-    """Статистика Bazoš/Sbazar по модели лота: сначала локальная база, при n < 3 — живой поиск
-    (только для лотов, прошедших hard_prefilter, с ценой похожей на устройство). Возвращает stats или None."""
+    """Статистика Bazoš/Sbazar по модели лота: сначала локальная база, при n < 3 — живой поиск.
+    При n = 1..2 в режиме радара возвращает приближённую статистику (approximate=True, reliable=False)."""
     if not isinstance(prices_data, dict):
         return None
-    stats, key, _ = lookup_price_stats(ad["title"], prices_data)
+    stats, key, prices = lookup_price_stats(ad["title"], prices_data, allow_partial=False)
     if stats:
         log("  📈 Bazoš/Sbazar: %s (%d лотов, медиана %d Kč)" % (key, stats["n"], stats["median"]))
         return stats
+
     if not LIVE_STATS_ENABLED or ad.get("price", 0) < LIVE_STATS_MIN_PRICE_CZK:
-        return None
+        partial_stats, _, _ = lookup_price_stats(ad["title"], prices_data, allow_partial=True)
+        return partial_stats if (LOW_STATS_RADAR_ENABLED and partial_stats) else None
+
     sig = extract_model_signature(ad["title"])
     if not sig:
         return None
     key = signature_key(sig)
-    if key in LIVE_QUERIED or LIVE_QUERY_COUNT[0] >= LIVE_MAX_QUERIES_PER_RUN:
-        return None
-    LIVE_QUERIED.add(key)
-    LIVE_QUERY_COUNT[0] += 1
-    query = _model_query(sig)
-    log("  🌐 n < 3 — живой поиск цен: «%s»" % query)
-    try:
-        prices = fetch_live_market_prices(query, prices_data, target_key=key)
-    except TimeBudgetExceeded:
-        raise
-    except Exception as e:
-        log("  🌐 живой поиск не удался: %s" % type(e).__name__)
-        return None
-    save_prices(prices_data)
-    stats, _, _ = lookup_price_stats(ad["title"], prices_data)
-    if stats:
-        log("  🌐 live-статистика: %d цен, медиана %d Kč" % (stats["n"], stats["median"]))
-    else:
-        log("  🌐 живой поиск дал %d подходящих цен (нужно >= %d)" % (len(prices), PRICES_STATS_MIN_SAMPLES))
-    return stats
+    query = _model_query(sig, broad=False)
+    broad_query = _model_query(sig, broad=True)
+
+    run_tag = "exact:%s" % key
+    if run_tag not in LIVE_QUERIED and LIVE_QUERY_COUNT[0] < LIVE_MAX_QUERIES_PER_RUN:
+        LIVE_QUERIED.add(run_tag)
+        LIVE_QUERY_COUNT[0] += 1
+        log("  🌐 n < 3 — живой поиск цен: «%s»" % query)
+        try:
+            prices = _collect_live_prices(query, prices_data, target_key=key)
+        except TimeBudgetExceeded:
+            raise
+        except Exception as e:
+            log("  🌐 живой поиск не удался: %s" % type(e).__name__)
+            prices = []
+        save_prices(prices_data)
+        stats, _, prices = lookup_price_stats(ad["title"], prices_data, allow_partial=False)
+        if stats:
+            log("  🌐 live-статистика: %d цен, медиана %d Kč" % (stats["n"], stats["median"]))
+            return stats
+
+    if (LOW_STATS_RADAR_ENABLED and LOW_STATS_BROAD_SEARCH_ENABLED
+            and broad_query and broad_query != query):
+        broad_tag = "broad:%s:%s" % (sig["device"], sig["model"])
+        if broad_tag not in LIVE_QUERIED and LIVE_QUERY_COUNT[0] < LIVE_MAX_QUERIES_PER_RUN:
+            LIVE_QUERIED.add(broad_tag)
+            LIVE_QUERY_COUNT[0] += 1
+            log("  🌐 мало совпадений — запасной поиск по ядру: «%s»" % broad_query)
+            try:
+                broad_prices = _collect_live_prices(broad_query, prices_data, target_key=None)
+            except TimeBudgetExceeded:
+                raise
+            except Exception as e:
+                log("  🌐 запасной поиск не удался: %s" % type(e).__name__)
+                broad_prices = []
+            save_prices(prices_data)
+            stats, _, prices = lookup_price_stats(ad["title"], prices_data, allow_partial=False)
+            if stats:
+                log("  🌐 live-статистика: %d цен, медиана %d Kč" % (stats["n"], stats["median"]))
+                return stats
+            if broad_prices:
+                combined = sorted(set(prices + broad_prices)) if prices else broad_prices
+                if len(combined) >= PRICES_STATS_MIN_SAMPLES:
+                    p_stats = _build_stats_from_prices(combined, key, sig, approximate=True)
+                    log("  🌐 радарная выборка по ядру: %d цен, ориентир ~%d Kč" % (
+                        p_stats["n"], p_stats["median"]))
+                    return p_stats
+
+    partial_stats, _, _ = lookup_price_stats(ad["title"], prices_data, allow_partial=True)
+    if partial_stats and LOW_STATS_RADAR_ENABLED:
+        log("  🌐 живой поиск дал %d подходящих цен — передаю в радар (n < %d)" % (
+            partial_stats["n"], PRICES_STATS_MIN_SAMPLES))
+        return partial_stats
+
+    log("  🌐 живой поиск дал %d подходящих цен (нужно >= %d)" % (len(prices), PRICES_STATS_MIN_SAMPLES))
+    return None
 
 
 def format_stats_for_prompt(stats):
@@ -997,6 +1046,13 @@ def format_stats_for_prompt(stats):
         return "нет точного совпадения по модели на Bazoš/Sbazar (n < 3)"
     sig = stats["sig"]
     mods = ", ".join(sorted(sig["mods"])) or "без модификаций"
+    prefix = (
+        "ПРИБЛИЗИТЕЛЬНАЯ СТАТИСТИКА (n=%d < 3, радар редких/дешёвых лотов): %s %s (%s, память: %s). "
+        "ОРИЕНТИР — %d Kč (диапазон %d–%d Kč). Учитывай, что данных мало: проверяй модель и состояние особенно внимательно."
+    ) % (stats["n"], sig["device"].upper(), sig["model"], mods, sig["storage"] or "не указана",
+         stats["median"], stats["min"], stats["max"])
+    if stats.get("approximate"):
+        return prefix
     return (
         "Точное совпадение модели: %s %s (%s, память: %s). "
         "ОРИЕНТИР — МЕДИАНА по этой модели: %d Kč (%d лотов на Bazoš/Sbazar, цены продавцов). "
@@ -1845,7 +1901,6 @@ def parse_detail_sbazar(html):
 
     og_title = soup.find("meta", attrs={"property": "og:title"})
     if not city and og_title and og_title.get("content"):
-        # Формат og:title на Sbazar: "PS4 - Bučovice - Bazar"
         parts = [p.strip() for p in og_title["content"].split(" - ") if p.strip()]
         if len(parts) >= 3 and parts[-1].lower() in ("bazar", "sbazar", "sbazar.cz"):
             city = parts[-2]
@@ -2023,7 +2078,6 @@ def hard_prefilter(ad, keyword=None):
 
 # ---------------- АНТИ-СКАМ (по тексту объявления) -----------------
 def _norm_contact(s):
-    """Нормализация для поиска фраз: регистр, без диакритики, «e-mail» -> «email», пробелы схлопнуты."""
     s = unicodedata.normalize("NFKD", (s or "").lower())
     s = "".join(ch for ch in s if not unicodedata.combining(ch))
     s = s.replace("e-mail", "email")
@@ -2038,8 +2092,6 @@ for _w in SCAM_CONTACT_PHRASES:
 
 
 def find_contact_scam(text):
-    """Просьба писать на почту / в мессенджер / не звонить в заголовке или описании.
-    Возвращает найденную фразу или None. Лот с такой фразой не уходит в Telegram."""
     if not text:
         return None
     t = _norm_contact(text)
@@ -2050,7 +2102,6 @@ def find_contact_scam(text):
 
 
 def detect_hard_scam(text):
-    """Возвращает причину, если в тексте есть железные маркеры мошенничества/копии, иначе None."""
     if not text:
         return None
     t = text.lower()
@@ -2285,7 +2336,7 @@ Aukro.cz и Sbazar.cz. Сегодня декабрь 2026 года: оценив
 Город / доставка: {city}
 Описание: {desc}
 
-ФАКТИЧЕСКАЯ СТАТИСТИКА ЦЕН BAZOŠ (по такой же модели, n >= 3):
+ФАКТИЧЕСКАЯ СТАТИСТИКА ЦЕН BAZOŠ (по такой же модели):
 {bazos_stats}
 
 ВАЖНЕЙШЕЕ ПРАВИЛО ПРО «СКАМ» И НИЗКУЮ ЦЕНУ:
@@ -2315,10 +2366,10 @@ Aukro.cz и Sbazar.cz. Сегодня декабрь 2026 года: оценив
 ОЦЕНКА РЫНКА (estimated_market_used_czk):
 - estimated_market_used_czk — ТОЛЬКО реальная типичная («серединная») цена Б/У в Kč на Bazoš/Aukro/Sbazar
   в Чехии на конец 2026 года, а НЕ цена нового товара в магазине.
-- Опирайся в первую очередь на переданную МЕДИАНУ Bazoš/Sbazar по этой конкретной модели (не на минимум
-  и не на максимум). Скорректируй её по состоянию, комплектации (коробка, зарядка, гарантия, чеки)
-  и ревизии/поколению (память, версия, год). НЕ завышай оценку более чем на 10% от медианы.
-  НЕ подмешивай другие модели и НЕ выдумывай завышенные цены из старой памяти.
+- Опирайся в первую очередь на переданную МЕДИАНУ/ОРИЕНТИР Bazoš/Sbazar по этой модели (не на минимум
+  и не на максимум). Если передана полная статистика (n >= 3), не завышай оценку более чем на 10%
+  от медианы. Если статистика помечена как «ПРИБЛИЗИТЕЛЬНАЯ СТАТИСТИКА (n < 3)», оценивай аккуратно
+  по актуальному рынку б/у в Чехии на конец 2026 года с опорой на переданные цены.
 - Для старых базовых iPhone (конец 2026 года, не Pro/Pro Max): реальный б/у рынок в Чехии —
   iPhone 11 ~ 2 500–3 500 Kč, iPhone 12 ~ 3 500–4 800 Kč, iPhone 13 ~ 5 000–6 500 Kč.
   Если статистика по такому телефону дала завышенную цифру — приземляй оценку к реальному рынку 2026 года.
@@ -2336,8 +2387,8 @@ should_notify (true/false) — главный флаг:
 TRUE ТОЛЬКО если ВСЕ условия:
   * товар рабочий, не заблокирован (is_broken=false),
   * ликвидный (is_liquid=true),
-  * цена минимум на 30% ниже рынка (deal_score >= 9),
-  * реальная выгода >= 1500 Kč,
+  * цена заметно ниже рынка и есть реальная выгода (обычно скидка >= 30% и выгода >= 1500 Kč;
+    в режиме радара при n < 3 допускается deal_score >= 8 при явной низкой цене и выгоде >= 1500 Kč),
   * в тексте НЕТ железных маркеров скама/копии (см. выше).
 
 FALSE ТОЛЬКО при наличии железных маркеров скама/копии (см. выше) или если товар явно битый/нерелевантный.
@@ -2353,7 +2404,7 @@ iCloud: формулировки «odhlášený iCloud», «bez iCloud», «iClo
 iCloud не дефект. is_broken=true — только при реальных признаках блокировки или кражи:
 «zamčený iCloud», «Activation Lock», «blokovaný», MDM, чужие документы/чек.
 
-is_liquid=true для: консолей (PS5, Xbox, Switch OLED, Steam Deck), дронов DJI (Avata, Mini, Air, Mavic),
+is_liquid=true для: консолей (PS5, Xbox, Switch OLED, Switch 2, Steam Deck), дронов DJI (Avata, Mini, Air, Mavic),
 умных очков (Ray-Ban Meta), VR (Meta Quest, Oculus), техники Apple (iPhone, MacBook M-серии, iPad Pro/Air,
 Apple Watch, AirPods Pro/Max), часов Garmin, современных экшн-камер (GoPro, Insta360), проекторов,
 мощных игровых ноутбуков и видеокарт RTX/Radeon.
@@ -2402,7 +2453,7 @@ def ask_gemini(ad, desc, bazos_stats_text=""):
 
 # ------------------------------ ПРОВЕРКА СДЕЛКИ ------------------------------
 def apply_median_anchor(g, stats):
-    if not stats or not isinstance(g, dict):
+    if not stats or not isinstance(g, dict) or not stats.get("reliable"):
         return g
     try:
         market = int(g.get("estimated_market_used_czk") or 0)
@@ -2418,44 +2469,55 @@ def apply_median_anchor(g, stats):
 
 def finalize_market(ad, g, stats):
     """Жёсткая проверка рынка после ответа Gemini.
-    1) нет статистики (n < 3) -> рынок «из головы» не принимаем (0 / 1 / false);
-    2) n >= 3: оценка не выше int(медиана * 1.10); скидка считается от скорректированного рынка;
-       если цена лота > 72% рынка — should_notify=False."""
+    - При n >= 3 и надёжной статистике: рынок не выше int(медиана * 1.10); если цена > 72% рынка — should_notify=False.
+    - При n < 3 (режим радара): если Gemini не дала оценку рынка, но есть 1-2 аналога, используем ориентир
+      из статистики только если цена лота <= LOW_STATS_MAX_PRICE_RATIO от этого ориентира."""
     if not isinstance(g, dict):
         return g
-    if not stats:
-        if int(g.get("estimated_market_used_czk") or 0) > 0:
-            log("  ⛔ нет статистики (n < 3) — рыночную цену Gemini не принимаю")
-        g["estimated_market_used_czk"] = 0
-        g["deal_score"] = 1
-        g["should_notify"] = False
-        g["_blocked"] = "недостаточно статистики по модели (n < 3)"
+    price = ad.get("price") or 0
+    if not stats or not stats.get("reliable"):
+        try:
+            market = int(g.get("estimated_market_used_czk") or 0)
+        except (TypeError, ValueError):
+            market = 0
+        ref = int((stats or {}).get("median") or 0)
+        if market <= 0 and ref > 0 and price > 0 and price <= ref * LOW_STATS_MAX_PRICE_RATIO:
+            market = ref
+            g["estimated_market_used_czk"] = market
+            log("  📡 радар (n < 3): подставляю ориентир аналогов %d Kč (цена %d Kč <= %d%%)" % (
+                market, price, int(LOW_STATS_MAX_PRICE_RATIO * 100)))
+        if market <= 0:
+            log("  ⛔ недостаточно данных по рынку (n < 3) — пропускаю")
+            g["estimated_market_used_czk"] = 0
+            g["deal_score"] = 1
+            g["should_notify"] = False
+            g["_blocked"] = "недостаточно статистики по модели (n < 3)"
+            return g
+        if ref > 0 and price > ref * LOW_STATS_MAX_PRICE_RATIO:
+            log("  📡 радар (n < 3): цена %d Kč выше %d%% ориентира аналогов (%d Kč) — пропускаю" % (
+                price, int(LOW_STATS_MAX_PRICE_RATIO * 100), ref))
+            g["should_notify"] = False
+            g["_blocked"] = "мало данных (n < 3) и цена недостаточно низкая относительно аналогов"
+            return g
+        g["_low_stats_radar"] = True
         return g
+
     g = apply_median_anchor(g, stats)
     try:
         market = int(g.get("estimated_market_used_czk") or 0)
     except (TypeError, ValueError):
         market = 0
-    if market > 0 and ad["price"] > market * MEDIAN_MAX_PRICE_RATIO:
+    if market > 0 and price > market * MEDIAN_MAX_PRICE_RATIO:
         log("  ⛔ цена %d > %d%% скорректированного рынка (%d Kč) — should_notify=false" % (
-            ad["price"], int(MEDIAN_MAX_PRICE_RATIO * 100), market))
+            price, int(MEDIAN_MAX_PRICE_RATIO * 100), market))
         g["should_notify"] = False
         g["_blocked"] = "цена %d > %d%% рынка %d (скорректирован по медиане)" % (
-            ad["price"], int(MEDIAN_MAX_PRICE_RATIO * 100), market)
+            price, int(MEDIAN_MAX_PRICE_RATIO * 100), market)
     return g
 
 
 def check_deal_criteria(ad, g, bazos_stats=None, full_text=""):
-    """Возвращает (ok, reason).
-
-    Скам-блокировка ставится ТОЛЬКО при:
-      - железных маркерах в тексте (detect_hard_scam), ИЛИ
-      - Gemini явно указала маркер в summary_ru (replika/whatsapp/nevolat/předplatba/...).
-
-    Если Gemini написала «⚠️ Возможен скам» БЕЗ явного маркера в тексте — игнорируем это
-    (это просто низкая цена) и продолжаем проверку. При отправке добавляем пометку
-    «⚠️ Низкая цена — проверить при встрече».
-    """
+    """Возвращает (ok, reason)."""
     try:
         market = int(g.get("estimated_market_used_czk") or 0)
         score = int(g.get("deal_score") or 0)
@@ -2468,17 +2530,14 @@ def check_deal_criteria(ad, g, bazos_stats=None, full_text=""):
     summary = (g.get("summary_ru") or "").strip()
     should_notify = bool(g.get("should_notify"))
 
-    # 1) Железные маркеры в тексте объявления
     hard_scam_reason = detect_hard_scam(full_text)
     if hard_scam_reason:
         return False, "жёсткий скам-фильтр: %s" % hard_scam_reason
 
-    # 2) Железные маркеры в summary_ru от Gemini
     hard_scam_in_summary = detect_hard_scam(summary)
     if hard_scam_in_summary:
         return False, "жёсткий скам-фильтр (Gemini): %s" % hard_scam_in_summary
 
-    # 3) Базовая релевантность
     if g.get("is_target_item") is not True:
         return False, "is_target_item=false"
     if g.get("is_liquid") is not True:
@@ -2486,25 +2545,28 @@ def check_deal_criteria(ad, g, bazos_stats=None, full_text=""):
     if g.get("is_broken") is not False:
         return False, "is_broken не false"
 
-    # 4) Порог deal_score / should_notify
-    if score < TELEGRAM_MIN_DEAL_SCORE and not should_notify:
-        return False, "deal_score=%d < %d и should_notify=false" % (score, TELEGRAM_MIN_DEAL_SCORE)
-    if score < TELEGRAM_MIN_DEAL_SCORE:
-        return False, "deal_score=%d < %d" % (score, TELEGRAM_MIN_DEAL_SCORE)
+    is_radar = bool(g.get("_low_stats_radar")) or not bool((bazos_stats or {}).get("reliable"))
+    min_score = LOW_STATS_MIN_DEAL_SCORE if is_radar else TELEGRAM_MIN_DEAL_SCORE
+    min_profit = LOW_STATS_MIN_PROFIT_CZK if is_radar else TELEGRAM_MIN_PROFIT_CZK
 
-    # 5) Выгода и скидка
+    if score < min_score and not (is_radar and should_notify and score >= LOW_STATS_MIN_DEAL_SCORE):
+        return False, "deal_score=%d < %d" % (score, min_score)
+    if score < min_score:
+        return False, "deal_score=%d < %d" % (score, min_score)
+
     price = ad["price"]
     if market <= 0:
         return False, "market <= 0"
 
-    max_allowed_price = int(market * (1 - TELEGRAM_MIN_DISCOUNT_RATIO))
-    if price > max_allowed_price:
-        return False, "цена %d > рынок*0.70 (%d), скидка < %d%%" % (
-            price, max_allowed_price, int(TELEGRAM_MIN_DISCOUNT_RATIO * 100))
+    if not is_radar:
+        max_allowed_price = int(market * (1 - TELEGRAM_MIN_DISCOUNT_RATIO))
+        if price > max_allowed_price:
+            return False, "цена %d > рынок*0.70 (%d), скидка < %d%%" % (
+                price, max_allowed_price, int(TELEGRAM_MIN_DISCOUNT_RATIO * 100))
 
     profit = market - price
-    if profit < TELEGRAM_MIN_PROFIT_CZK:
-        return False, "выгода %d Kč < %d Kč" % (profit, TELEGRAM_MIN_PROFIT_CZK)
+    if profit < min_profit:
+        return False, "выгода %d Kč < %d Kč" % (profit, min_profit)
 
     return True, ""
 
@@ -2544,8 +2606,6 @@ def _photo_referer(ad):
 
 
 def tg_send_photo_file(ad, photo_url, caption):
-    """Скачивает картинку локально и отправляет в Telegram файлом (sendPhoto + multipart).
-    True — только если Telegram ответил 200; любая неудача -> False (вызывающий шлёт текст)."""
     if DRY_RUN:
         log("  [DRY-RUN] пропуск отправки Telegram sendPhoto")
         return True
@@ -2579,33 +2639,41 @@ def tg_send_photo_file(ad, photo_url, caption):
     return True
 
 
-def tg_header(ad):
+def tg_header(ad, is_radar=False):
+    prefix = "📡 [Радар • мало данных] " if is_radar else ""
     if ad.get("source") == "aukro":
         if ad.get("sale_type") == "auction":
             m = ad.get("minutes_left")
-            return "⏳ [Aukro • Аукцион, осталось %s мин] %s" % (
-                m if m is not None else "≤%d" % AUKRO_AUCTION_MAX_MINUTES, ad["title"])
-        return "🔥 [Aukro • Kup teď] %s" % ad["title"]
+            return "%s⏳ [Aukro • Аукцион, осталось %s мин] %s" % (
+                prefix, m if m is not None else "≤%d" % AUKRO_AUCTION_MAX_MINUTES, ad["title"])
+        return "%s🔥 [Aukro • Kup teď] %s" % (prefix, ad["title"])
     if ad.get("source") == "sbazar":
-        return "🔥 [Sbazar] %s" % ad["title"]
-    return "🔥 [Bazoš] %s" % ad["title"]
+        return "%s🔥 [Sbazar] %s" % (prefix, ad["title"])
+    return "%s🔥 [Bazoš] %s" % (prefix, ad["title"])
 
 
 def tg_deal(ad, g, photo, bazos_stats=None, low_price_warn=False, conn=None):
     market = int(g["estimated_market_used_czk"])
     saving = market - ad["price"]
-    if bazos_stats:
+    is_radar = bool(g.get("_low_stats_radar")) or not bool((bazos_stats or {}).get("reliable"))
+    if bazos_stats and bazos_stats.get("reliable"):
         extra = "\n📈 Bazoš/Sbazar: %d лотов, медиана %d Kč (диапазон %d–%d Kč)" % (
+            bazos_stats["n"], bazos_stats["median"], bazos_stats["min"], bazos_stats["max"])
+    elif bazos_stats:
+        extra = "\n📈 Bazoš/Sbazar: мало данных (n=%d < 3), ориентир ~%d Kč (диапазон %d–%d Kč)" % (
             bazos_stats["n"], bazos_stats["median"], bazos_stats["min"], bazos_stats["max"])
     else:
         extra = "\n📈 Bazoš/Sbazar: точной статистики по модели мало (n < 3)"
     warn = ""
     if low_price_warn:
         warn = "\n⚠️ Низкая цена — проверить при встрече."
+    if is_radar:
+        warn += "\n⚠️ Мало данных (n < 3) — проверь рынок и модель вручную."
     loc_line = format_location_line(ad.get("city"), conn=conn)
     text = ("%s\n\n💰 Цена: %s Kč\n📊 Рынок (б/у): ~%s Kč\n💸 Экономия: ~%s Kč (%d%%)\n"
             "⭐ Оценка: %s/10\n📍 %s%s\n\n%s\n\n🔗 %s%s") % (
-        tg_header(ad), ad["price"], market, saving, round(saving * 100 / market) if market else 0,
+        tg_header(ad, is_radar=is_radar), ad["price"], market, saving,
+        round(saving * 100 / market) if market else 0,
         g.get("deal_score"), loc_line, extra, g.get("summary_ru", ""), ad["url"], warn)
     if photo:
         if tg_send_photo_file(ad, photo, text[:1000]):
@@ -2616,8 +2684,6 @@ def tg_deal(ad, g, photo, bazos_stats=None, low_price_warn=False, conn=None):
 
 # ------------------------------ ЛОГИКА ----------------------------
 def _low_price_flag(ad, g):
-    """True, если Gemini пометила лот как «Возможен скам» по низкой цене, но железных маркеров нет.
-    В этом случае мы отправляем, но добавляем предупреждение."""
     summary = (g.get("summary_ru") or "").strip()
     if not summary.startswith("⚠️ Возможен скам"):
         return False
@@ -2628,7 +2694,50 @@ def _low_price_flag(ad, g):
     price = ad.get("price") or 0
     if market <= 0 or price <= 0:
         return False
-    # «Возможен скам» без железных маркеров = просто низкая цена, помечаем предупреждением.
+    return True
+
+
+def _run_evaluation_pipeline(conn, ad, desc, photo, full_text, prices_data):
+    ok, reason = hard_prefilter({"title": ad["title"], "snippet": desc, "price": ad["price"]})
+    if not ok:
+        log("  × жёсткий предфильтр: %s" % reason)
+        fp = make_fingerprint(ad, desc=desc)
+        db_mark(conn, ad["id"], fingerprint=fp)
+        return True
+
+    bazos_stats = get_market_stats(ad, prices_data)
+    if not bazos_stats:
+        log("  — пропускаю (недостаточно статистики по модели n < 3)")
+        return False
+
+    stats_text = format_stats_for_prompt(bazos_stats)
+    g = ask_gemini(ad, desc, stats_text)
+    if not isinstance(g, dict):
+        log("  ✗ Gemini не дал ответ")
+        return False
+
+    g = finalize_market(ad, g, bazos_stats)
+    fp = make_fingerprint(ad, desc=desc)
+
+    ok, reason = check_deal_criteria(ad, g, bazos_stats, full_text=full_text)
+    if ok:
+        if db_fingerprint_seen(conn, fp):
+            log("  ⊘ дубль (уже отправлялось ранее), записываю id")
+            db_mark(conn, ad["id"], fingerprint=fp)
+            return True
+        low_price_warn = _low_price_flag(ad, g)
+        is_radar = bool(g.get("_low_stats_radar")) or not bool(bazos_stats.get("reliable"))
+        log("  ✅ %s — отправляю в Telegram%s" % (
+            "РАДАР РЕДКОГО ЛОТА" if is_radar else "СУПЕРВЫГОДА",
+            " (с пометкой «Низкая цена»)" if low_price_warn else ""))
+        sent = tg_deal(ad, g, photo, bazos_stats, low_price_warn=low_price_warn, conn=conn)
+        if sent:
+            db_mark(conn, ad["id"], fingerprint=fp)
+        else:
+            db_mark(conn, ad["id"], fingerprint=None)
+    else:
+        log("  — пропускаю (%s)" % reason)
+        db_mark(conn, ad["id"], fingerprint=fp)
     return True
 
 
@@ -2653,41 +2762,7 @@ def evaluate(conn, ad, sb=None, prices_data=None):
             except Exception as e:
                 log("  ⚠ Sbazar деталь не открылась: %s" % type(e).__name__)
         full_text = "%s\n%s" % (ad.get("title", ""), desc)
-        ok, reason = hard_prefilter({"title": ad["title"], "snippet": desc, "price": ad["price"]})
-        if not ok:
-            log("  × жёсткий предфильтр: %s" % reason)
-            fp = make_fingerprint(ad, desc=desc)
-            db_mark(conn, ad["id"], fingerprint=fp)
-            return True
-        bazos_stats = get_market_stats(ad, prices_data)
-        if not bazos_stats:
-            log("  — пропускаю (недостаточно статистики по модели n < 3)")
-            return False
-        stats_text = format_stats_for_prompt(bazos_stats)
-        g = ask_gemini(ad, desc, stats_text)
-        if not isinstance(g, dict):
-            log("  ✗ Gemini не дал ответ")
-            return False
-        g = finalize_market(ad, g, bazos_stats)
-        fp = make_fingerprint(ad, desc=desc)
-        ok, reason = check_deal_criteria(ad, g, bazos_stats, full_text=full_text)
-        if ok:
-            if db_fingerprint_seen(conn, fp):
-                log("  ⊘ дубль (уже отправлялось ранее), записываю id")
-                db_mark(conn, ad["id"], fingerprint=fp)
-                return True
-            low_price_warn = _low_price_flag(ad, g)
-            log("  ✅ СУПЕРВЫГОДА — отправляю в Telegram%s" % (
-                " (с пометкой «Низкая цена»)" if low_price_warn else ""))
-            sent = tg_deal(ad, g, photo, bazos_stats, low_price_warn=low_price_warn, conn=conn)
-            if sent:
-                db_mark(conn, ad["id"], fingerprint=fp)
-            else:
-                db_mark(conn, ad["id"], fingerprint=None)
-        else:
-            log("  — пропускаю (%s)" % reason)
-            db_mark(conn, ad["id"], fingerprint=fp)
-        return True
+        return _run_evaluation_pipeline(conn, ad, desc, photo, full_text, prices_data)
 
     try:
         if src == "aukro":
@@ -2715,45 +2790,7 @@ def evaluate(conn, ad, sb=None, prices_data=None):
         desc = ad.get("snippet", "")
 
     full_text = "%s\n%s" % (ad.get("title", ""), desc)
-    ok, reason = hard_prefilter({"title": ad["title"], "snippet": desc, "price": ad["price"]})
-    if not ok:
-        log("  × жёсткий предфильтр на детали: %s" % reason)
-        fp = make_fingerprint(ad, desc=desc or ad.get("snippet", ""))
-        db_mark(conn, ad["id"], fingerprint=fp)
-        return True
-
-    bazos_stats = get_market_stats(ad, prices_data)
-    if not bazos_stats:
-        log("  — пропускаю (недостаточно статистики по модели n < 3)")
-        return False
-
-    stats_text = format_stats_for_prompt(bazos_stats)
-    g = ask_gemini(ad, desc, stats_text)
-    if not isinstance(g, dict):
-        log("  ✗ Gemini не дал ответ")
-        return False
-
-    g = finalize_market(ad, g, bazos_stats)
-    fp = make_fingerprint(ad, desc=desc or ad.get("snippet", ""))
-
-    ok, reason = check_deal_criteria(ad, g, bazos_stats, full_text=full_text)
-    if ok:
-        if db_fingerprint_seen(conn, fp):
-            log("  ⊘ дубль (уже отправлялось ранее), записываю id")
-            db_mark(conn, ad["id"], fingerprint=fp)
-            return True
-        low_price_warn = _low_price_flag(ad, g)
-        log("  ✅ СУПЕРВЫГОДА — отправляю в Telegram%s" % (
-            " (с пометкой «Низкая цена»)" if low_price_warn else ""))
-        sent = tg_deal(ad, g, photo, bazos_stats, low_price_warn=low_price_warn, conn=conn)
-        if sent:
-            db_mark(conn, ad["id"], fingerprint=fp)
-        else:
-            db_mark(conn, ad["id"], fingerprint=None)
-    else:
-        log("  — пропускаю (%s)" % reason)
-        db_mark(conn, ad["id"], fingerprint=fp)
-    return True
+    return _run_evaluation_pipeline(conn, ad, desc or ad.get("snippet", ""), photo, full_text, prices_data)
 
 
 def _is_phone_ad(ad):
