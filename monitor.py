@@ -547,6 +547,7 @@ DEVICE_PATTERNS = [
     (r"\bray-?\s*ban\b", "ray-ban"),
     (r"\bprojektor\b", "projektor"),
     (r"\bdyson\b", "dyson"),
+    (r"\bgalaxy\s*(?:z\s*)?(?:fold|flip|[sam]\s*\d)|\bs\s?\d{2}\s*(?:ultra|plus|fe)\b", "samsung"),
 ]
 
 MOD_WORDS = {
@@ -564,7 +565,12 @@ def extract_model_signature(title):
     if not title:
         return None
     t = title.lower()
-    t = re.sub(r"\b\d{1,3}(?:[\s\u00a0.]\d{3})+\s*(?:kč|kc|czk)?\b", " ", t, flags=re.I)
+    def _strip_price(m):
+        # «17 256», «15 128», «13 128 gb» — это модель + память, а не цена, если нет валюты
+        if not m.group(2) and m.group(1)[-3:] in ("128", "256", "512"):
+            return m.group(0)
+        return " "
+    t = re.sub(r"\b(\d{1,3}(?:[\s\u00a0.]\d{3})+)\s*(kč|kc|czk)?\b", _strip_price, t, flags=re.I)
     t = re.sub(r"\b\d{1,2}\s*/\s*2[0-9]\b", " ", t)
     ram_ssd = RAM_SSD_PAIR_RE.search(t)
     t = RAM_SSD_PAIR_RE.sub(lambda m: " %sgb " % m.group(2), t)
@@ -679,13 +685,20 @@ def extract_model_signature(title):
                 model = "ultra"
             elif "se" in mods:
                 model = "se"
+        if not model and device == "ipad":
+            m_y = re.search(r"\b(20(?:1\d|2[0-6]))\b", t)
+            m_a = re.search(r"\b(a1\d)\b", t)
+            if m_y:
+                model = m_y.group(1)
+            elif m_a:
+                model = m_a.group(1)
     elif device == "steam deck":
         if "oled" in mods:
             model = "oled"
         elif "lcd" in mods or storage in ("64gb", "256gb", "512gb"):
             model = "lcd"
     elif device == "airpods":
-        m2 = re.search(r"\bairpods\s*(?:pro|max)?\s*([1-4])\b", t)
+        m2 = re.search(r"\bairpods\s*(?:pro|max)?\s*([1-5])\b", t)
         if m2:
             model = m2.group(1)
         elif "max" in mods:
@@ -700,6 +713,9 @@ def extract_model_signature(title):
             model = "oled"
         elif "lite" in mods:
             model = "lite"
+        elif ("nintendo" in t
+              and not re.search(r"\b(hry|hra|hru|her|game|games|joy\s*con|dock|sluchátka|sluchatka|pelta)\b", t)):
+            model = "1"   # обычная Switch без приставок (Switch 1)
     elif device == "gopro":
         m2 = re.search(r"\b(?:hero\s*)?(\d{1,2}|max)\b", t)
         if m2:
@@ -742,13 +758,28 @@ def extract_model_signature(title):
                 num = ""
             model = ("%s %s" % (series, num)).strip()
     elif device == "insta360":
-        m2 = re.search(r"\b(x[2-5]|ace\s*(?:pro\s*)?\d|go\s*\d(?:s)?|one\s*(?:rs|r|x\d?))\b", t)
+        m2 = re.search(r"\b(x[2-9]|ace\s*(?:pro\s*)?\d|go\s*\d(?:s)?|one\s*(?:rs|r|x\d?)|luna)\b", t)
         if m2:
             model = re.sub(r"\s+", " ", m2.group(1)).strip()
     elif device in ("rtx", "gtx", "radeon"):
         m2 = re.search(r"\b(?:rtx|gtx|radeon\s*rx?)\s*(\d{3,4})\b", t)
         if m2:
             model = m2.group(1)
+    elif device == "samsung":
+        if re.search(r"\b(tab|tablet|book|buds|watch|ring)\b", t):
+            return None
+        m2 = re.search(r"\b(?:z\s*)?(fold|flip)\s*(\d{1,2})\b", t)
+        if m2:
+            model = "z %s %s" % (m2.group(1), m2.group(2))
+        else:
+            m2 = (re.search(r"\bgalaxy\s*([sam])\s*(\d{1,2})\b", t)
+                  or re.search(r"\b(s)\s?(\d{2})\b", t))
+            if m2:
+                model = "%s%s" % (m2.group(1), m2.group(2))
+        if re.search(r"\bfe\b", t):
+            mods.add("fe")
+        if re.search(r"\bs\s?\d{2}\s*\+", title.lower()):
+            mods.add("plus")
     elif device == "dyson":
         m2 = re.search(r"\bv\s*(\d{1,2})\b", t)
         if m2:
@@ -2790,7 +2821,10 @@ def _run_evaluation_pipeline(conn, ad, desc, photo, full_text, prices_data):
 
     bazos_stats = get_market_stats(ad, prices_data)
     if not bazos_stats:
-        log("  — пропускаю (недостаточно статистики по модели n < 3)")
+        if not extract_model_signature(ad["title"]):
+            log("  — пропускаю (модель не распознана)")
+        else:
+            log("  — пропускаю (недостаточно статистики по модели n < 3)")
         return False
 
     stats_text = format_stats_for_prompt(bazos_stats)
@@ -2906,6 +2940,11 @@ def handle_new_ads(conn, new_ads, first_run, counter, sb=None, prices_data=None,
             log("  × %s: %s" % (ad["title"][:50], reason))
             fp = make_fingerprint(ad, desc=ad.get("snippet", ""))
             db_mark(conn, ad["id"], fingerprint=fp)
+            continue
+
+        if not extract_model_signature(ad.get("title") or ""):
+            log("  ⊘ модель не распознана, пропускаю без загрузки страницы: %s" % ad["title"][:50])
+            db_mark(conn, ad["id"])
             continue
 
         if phone_state["count"] >= TELEGRAM_MAX_PHONE_ITEMS_PER_RUN and _is_phone_ad(ad):
@@ -3113,7 +3152,18 @@ def _run_dry_self_tests():
         ("iPhone DUO 256 a 512gb - odpočet DPH - okamžitě k odběru", 2999, "", False),
         ("iPhone Duo 256gb", 36000, "iphone|duo|", True),
         ("2ks baterií pro DJI Mini 3 / Mini 3 Pro / Mini 4 Pro", 1900, "", False),
-        ("DJI Mini 4 Pro Fly More Combo s 3 bateriemi", 16500, "dji|mini 4|pro", True),
+        ("DJI Mini 4 Pro Fly More Combo s 3 bateriemi", 16500, "dji|mini 4|mini,mini 4,pro", True),
+        ("Samsung Galaxy S25 Ultra 12 GB / 1TB (Android 17 / One UI 9)", 23000, "samsung|s25|ultra", True),
+        ("Samsung Galaxy Z Fold 7", 18000, "samsung|z fold 7|", True),
+        ("Samsung Galaxy A56 5G 128gb", 5500, "samsung|a56|", True),
+        ("S22 ultra, 5G, 128 GB", 4900, "samsung|s22|ultra", True),
+        ("iPhone 15 128", 15000, "iphone|15|", True),
+        ("Apple AirPods 5 – nové, záruka do 11/2028", 2500, "airpods|5|", True),
+        ("iPad mini Cellular 256GB vesmírně šedá 2024", 14000, "ipad|2024|mini", True),
+        ("iPad a16 256 gb", 12499, "ipad|a16|", True),
+        ("Nintendo Switch 1 – perfektní stav, kompletní balení", 4500, "nintendo switch|1|", True),
+        ("nová Insta360 X6 Essential Bundle kamera", 12500, "insta360|x6|", True),
+        ("Insta360 Luna Ultra – nová, nerozbalená", 12999, "insta360|luna|ultra", True),
         ("Konvektomat - Convotherm OES mini", 49900, "", False),
         ("Technogym Artis Run Live", 35000, "", False),
     ]
