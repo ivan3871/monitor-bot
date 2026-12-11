@@ -229,7 +229,7 @@ PRICES_STATS_MIN_SAMPLES = 3
 
 DB_PATH = os.path.join(BASE_DIR, "bazos_seen.db")
 LAST_RUN_LOG_PATH = os.path.join(BASE_DIR, "last_run.log")
-LAST_RUN_LOG_MAX_LINES = 250
+LAST_RUN_LOG_MAX_LINES = 600
 _RUN_LOG_LINES = []
 
 FIRST_RUN_TEST_COUNT = 2
@@ -557,6 +557,7 @@ MOD_WORDS = {
 STORAGE_RE = re.compile(r"\b(\d{2,4})\s*(gb|g|tb|t)\b", re.I)
 RAM_SSD_PAIR_RE = re.compile(r"\b(\d{1,2})\s*/\s*(128|256|512|1000|1024|2000|2048)\b")
 APPLE_CHIP_RE = re.compile(r"\b(m[1-5])(?:\s*(pro|max|ultra))?\b", re.I)
+STORAGE_NUMBERS = {"64", "128", "256", "512", "1000", "1024", "2000", "2048"}
 
 
 def extract_model_signature(title):
@@ -636,20 +637,43 @@ def extract_model_signature(title):
             ym = re.search(r"\b(201[5-9]|202[0-6])\b", t)
             if ym:
                 model = ym.group(1)
-    elif device in ("iphone", "ipad", "apple watch", "galaxy watch", "imac"):
+    elif device == "iphone":
+        if re.search(r"\biphone\s*duo\b", t):
+            model = "duo"
+        else:
+            m_ip = re.search(
+                r"\biphone\s*(?:pro\s*max|pro|plus|mini|air|max)?\s*(1[0-9]|[4-8]|se|xr|xs|x)\b",
+                t,
+            )
+            if m_ip:
+                model = m_ip.group(1)
+            else:
+                for i, w in enumerate(words):
+                    if w == "iphone":
+                        for j in range(i + 1, min(i + 5, len(words))):
+                            tok = words[j]
+                            if tok in ("pro", "max", "plus", "mini", "air"):
+                                continue
+                            if tok in ("se", "xr", "xs", "x"):
+                                model = tok
+                                break
+                            if re.fullmatch(r"\d{1,2}", tok) and tok not in STORAGE_NUMBERS:
+                                nxt = words[j + 1] if j + 1 < len(words) else ""
+                                if nxt not in ("gb", "tb", "g", "t"):
+                                    model = tok
+                                    break
+                        break
+    elif device in ("ipad", "apple watch", "galaxy watch", "imac"):
         for i, w in enumerate(words):
             if w in (device.split()[0], "watch", "iwatch"):
                 for j in range(i + 1, min(i + 4, len(words))):
                     if re.fullmatch(r"\d{1,4}", words[j]):
                         nxt = words[j + 1] if j + 1 < len(words) else ""
-                        if nxt in ("gb", "tb", "g", "t"):
+                        if nxt in ("gb", "tb", "g", "t") or words[j] in STORAGE_NUMBERS:
                             continue
                         model = words[j]
                         break
                 break
-        if not model and device == "iphone":
-            if re.search(r"\biphone\s*duo\b", t):
-                model = "duo"
         if not model and device == "apple watch":
             if "ultra" in mods:
                 model = "ultra"
@@ -704,9 +728,19 @@ def extract_model_signature(title):
             model = m2.group(1) + ("s" if is_s else "")
             mods.discard("s")
     elif device == "garmin":
-        m2 = re.search(r"\b(fenix|epix|forerunner|venu|instinct|tactix|approach|vivoactive)\s*(?:pro\s*)?(?:gen\s*)?(\d{1,3}[xs]?)\b", t)
+        m2 = re.search(
+            r"\b(fenix|epix|forerunner|venu|instinct|tactix|approach|vivoactive|marq|quatix)"
+            r"(?:\s+(?:pro|solar|sapphire|amoled|music|sq|gen))*\s*(\d{1,3}[xs]?)?\b",
+            t,
+        )
         if m2:
-            model = "%s %s" % (m2.group(1), m2.group(2))
+            series = m2.group(1)
+            num = m2.group(2) or ""
+            if num in ("42", "47", "51", "41", "45", "46", "50") and not re.search(
+                r"\b" + re.escape(series) + r"\s+" + re.escape(num) + r"\b", t
+            ):
+                num = ""
+            model = ("%s %s" % (series, num)).strip()
     elif device == "insta360":
         m2 = re.search(r"\b(x[2-5]|ace\s*(?:pro\s*)?\d|go\s*\d(?:s)?|one\s*(?:rs|r|x\d?))\b", t)
         if m2:
@@ -744,7 +778,7 @@ def signature_key(sig):
     if not sig:
         return ""
     mods = ",".join(sorted(sig["mods"]))
-    return "%s|%s|%s|%s" % (sig["device"], sig["model"], mods, sig["storage"] or "-")
+    return "%s|%s|%s" % (sig["device"], sig["model"], mods)
 
 
 # ---------------------- СТАТИСТИКА ЦЕН BAZOŠ ----------------------
@@ -3069,14 +3103,17 @@ def run_cycle_aukro(conn, sb=None, prices_data=None, phone_state=None):
 def _run_dry_self_tests():
     """Быстрая самопроверка ключевых парсеров и фильтров для --dry-run."""
     sample_titles = [
-        ("PS5 Pro se zárukou", 31500, "playstation|5|pro|-", True),
-        ("Garmin Epix Pro (Gen 2) 51 mm, AMOLED", 6399, "garmin|epix 2|amoled,pro|-", True),
+        ("PS5 Pro se zárukou", 31500, "playstation|5|pro", True),
+        ("Garmin Epix Pro (Gen 2) 51 mm, AMOLED", 6399, "garmin|epix 2|amoled,pro", True),
+        ("Garmin Fenix 7X Pro Solar", 9500, "garmin|fenix 7x|pro,solar", True),
+        ("Garmin Forerunner AMOLED", 4500, "garmin|forerunner|amoled", True),
         ("Škoda Octavia 1 Bi-xenonové světla", 2500, "", False),
-        ("Apple iPhone 16 Pro 256GB", 18000, "iphone|16|pro|256gb", True),
+        ("Apple iPhone 16 Pro 256GB", 18000, "iphone|16|pro", True),
+        ("iPhone 17 256", 21000, "iphone|17|", True),
         ("iPhone DUO 256 a 512gb - odpočet DPH - okamžitě k odběru", 2999, "", False),
-        ("iPhone Duo 256gb", 36000, "iphone|duo|-|256gb", True),
+        ("iPhone Duo 256gb", 36000, "iphone|duo|", True),
         ("2ks baterií pro DJI Mini 3 / Mini 3 Pro / Mini 4 Pro", 1900, "", False),
-        ("DJI Mini 4 Pro Fly More Combo s 3 bateriemi", 16500, "dji|mini 4|pro|-", True),
+        ("DJI Mini 4 Pro Fly More Combo s 3 bateriemi", 16500, "dji|mini 4|pro", True),
         ("Konvektomat - Convotherm OES mini", 49900, "", False),
         ("Technogym Artis Run Live", 35000, "", False),
     ]
@@ -3089,7 +3126,7 @@ def _run_dry_self_tests():
             assert key == expected_key, "signature mismatch for %s: got %s != %s" % (title, key, expected_key)
             _model_query(sig)
     # Проверка отсечения верхних выбросов (например 249900 Kč)
-    st = _build_stats_from_prices([6500, 7000, 7200, 7500, 249900], "ipad|2018|-|64gb", {"device": "ipad", "model": "2018", "mods": frozenset(), "storage": "64gb"})
+    st = _build_stats_from_prices([6500, 7000, 7200, 7500, 249900], "ipad|2018|", {"device": "ipad", "model": "2018", "mods": frozenset(), "storage": "64gb"})
     assert st and st["max"] <= 120000 and st["median"] < 10000, "outlier filter failed: %s" % st
     log("  [DRY-RUN] самопроверка парсера моделей и предфильтра OK")
 
