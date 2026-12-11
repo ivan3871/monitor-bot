@@ -516,8 +516,23 @@ def make_fingerprint(ad, desc=""):
 
 
 # ---------------- ИДЕНТИФИКАЦИЯ МОДЕЛИ (для статистики) ------------
+# Аксессуары/рули, которые лишь «совместимы» с консолью — это не консоль.
+CONSOLE_ACCESSORY_RE = re.compile(
+    r"\b(?:logitech|thrustmaster|fanatec|volant\w*|ped[aá]l\w*|[rř]adic[ií]|p[aá]ka)\b"
+)
+# Совместимость в скобках: «(PS5, PS4, PC», «(PS5/PS4/PC)» — скобка может быть не закрыта.
+CONSOLE_COMPAT_RE = re.compile(
+    r"\(\s*(?:ps\s?[1-5]|playstation(?:\s*[1-5])?|xbox(?:\s*(?:series\s*[xs]|one|360))?|switch|pc|wii)"
+    r"\s*[,/+&]\s*(?:ps\s?[1-5]|playstation|xbox|switch|pc|wii)\b"
+)
+# Целые ПК/ноутбуки не должны попадать в статистику отдельных видеокарт.
+GPU_SYSTEM_RE = re.compile(
+    r"\b(?:herní\s*pc|herni\s*pc|gaming\s*pc|sestav\w*|počítač\w*|pocitac\w*|ryzen|core\s*i[3579]|i[3579]|notebook\w*|laptop\w*)\b"
+)
+
 DEVICE_PATTERNS = [
     (r"\biphone\s*(se)?\b", "iphone"),
+    (r"\bapple\s*1[0-9]\s*(?:pro|max|plus|mini)\b", "iphone"),
     (r"\bipad\s*(pro|air|mini)?\b", "ipad"),
     (r"\bmacbook\s*(pro|air)?\b", "macbook"),
     (r"\bmac\s*mini\b", "mac mini"),
@@ -585,6 +600,12 @@ def extract_model_signature(title):
             device = name
             break
     if not device:
+        return None
+
+    if device in ("playstation", "xbox", "nintendo switch"):
+        if CONSOLE_ACCESSORY_RE.search(t) or CONSOLE_COMPAT_RE.search(title.lower()):
+            return None
+    if device in ("rtx", "gtx", "radeon") and GPU_SYSTEM_RE.search(t):
         return None
 
     storage = None
@@ -669,6 +690,10 @@ def extract_model_signature(title):
                                     model = tok
                                     break
                         break
+        if not model:
+            m_ap = re.search(r"\bapple\s*(1[0-9])\s*(?:pro|max|plus|mini)\b", t)
+            if m_ap:
+                model = m_ap.group(1)
     elif device in ("ipad", "apple watch", "galaxy watch", "imac"):
         for i, w in enumerate(words):
             if w in (device.split()[0], "watch", "iwatch"):
@@ -3167,6 +3192,25 @@ def _run_dry_self_tests():
         ("Konvektomat - Convotherm OES mini", 49900, "", False),
         ("Technogym Artis Run Live", 35000, "", False),
     ]
+    sample_titles += [
+        ("Prodám Apple 16pro Max -256GB-krásný stav jak NOVÝ", 18000, "iphone|16|max,pro", True),
+        ("Apple 15pro 128GB", 15000, "iphone|15|pro", True),
+        ("Apple 17pro max 256GB", 28000, "iphone|17|max,pro", True),
+        ("Sony PlayStation 5 Slim (PS5) 1TB", 11000, "playstation|5|slim", True),
+        ("MSI GeForce RTX 3080 10GB", 12000, "rtx|3080|rtx 3080", True),
+        ("Zotac GTX 1070 8GB", 3000, "gtx|1070|gtx 1070", True),
+    ]
+    # Эти заголовки не должны получать сигнатуру вовсе (аксессуар к консоли / целый ПК вместо GPU)
+    for title in (
+        "Logitech G29 Driving Force+ped+páka(PS5,PS4,PS3,PC",
+        "Volant Thrustmaster T150 pro PS5 PS4 PC",
+        "Pedály Fanatec CSL (PS5, PC)",
+        "Herní PC - 7600 3.8 GHz, GTX 1070 8GB",
+        "Herní sestava Ryzen 5 5600 / RTX 3080 10GB",
+        "Počítač Intel Core i7, RTX 3080",
+        "Notebook Lenovo Legion RTX 3070",
+    ):
+        assert extract_model_signature(title) is None, "должно быть без сигнатуры: %s" % title
     for title, price, expected_key, expected_ok in sample_titles:
         ok, reason = hard_prefilter({"title": title, "snippet": "", "price": price})
         assert ok == expected_ok, "hard_prefilter mismatch for %s: got %s (%s)" % (title, ok, reason)
