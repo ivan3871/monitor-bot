@@ -122,7 +122,7 @@ SCAM_CONTACT_PHRASES = [
     "napište na e-mail", "napiste na e-mail",
     "ozvěte se na email", "ozvete se na email",
     "ozvěte se na e-mail", "ozvete se na e-mail",
-    "ozvěte se na mail", "ozvěte se na mail",
+    "ozvěte se na mail", "ozvete se na mail",
     "kontaktujte e-mailem", "kontaktujte emailem",
     "kontaktujte mě e-mailem", "kontaktujte me e-mailem",
     "kontaktujte mě emailem", "kontaktujte me emailem",
@@ -170,16 +170,13 @@ TELEGRAM_MIN_PROFIT_CZK = 1500
 MEDIAN_MAX_ABOVE_RATIO = 0.10   # при n >= 3 оценка рынка не выше медианы + 10%
 MEDIAN_MAX_PRICE_RATIO = 0.72   # при n >= 3: цена лота выше 72% скорректированного рынка -> should_notify=False
 
-# --- Радар редких / дешёвых лотов при малой статистике (n = 0..2) ---
+# --- Радар редких / дешёвых лотов при малой статистике (n = 1..2) ---
 LOW_STATS_RADAR_ENABLED = True
 LOW_STATS_MIN_PRICE_CZK = 2000
 LOW_STATS_MAX_PRICE_RATIO = 0.65      # цена лота <= 65% от медианы найденных 1-2 аналогов
 LOW_STATS_MIN_DEAL_SCORE = 8
 LOW_STATS_MIN_PROFIT_CZK = 1500
 LOW_STATS_BROAD_SEARCH_ENABLED = True
-ZERO_STATS_GEMINI_ENABLED = True      # разрешить Gemini оценивать целевые ликвидные лоты даже при n=0
-ZERO_STATS_MAX_GEMINI_PER_RUN = 15    # лимит обращений к Gemini для лотов без статистики за прогон
-ZERO_STATS_GEMINI_COUNT = [0]
 
 # --- Живая статистика цен по модели (если в bazos_prices.json n < 3) ---
 LIVE_STATS_ENABLED = True
@@ -222,7 +219,6 @@ LIQUID_KEYWORDS = [
     "fotoaparát", "fotoaparat", "kamera", "rtx", "gtx", "radeon", "geforce",
     "nvidia", "grafick", "herní", "gaming", "notebook", "laptop",
     "ray-ban", "rayban", "meta", "quest", "oculus", "garmin", "projektor", "dyson",
-    "samsung", "galaxy", "z fold", "z flip",
 ]
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -528,7 +524,6 @@ DEVICE_PATTERNS = [
     (r"\bimac\b", "imac"),
     (r"\bairpods\s*(pro|max)?\b", "airpods"),
     (r"\bgalaxy\s*watch\b", "galaxy watch"),
-    (r"\b(?:samsung\s*)?galaxy\s*(?:z\s*(?:fold|flip)|s\d{2}|a\d{2}|note\s*\d{2})\b", "samsung galaxy"),
     (r"\bgarmin\b", "garmin"),
     (r"\b(?:apple\s*|i)watch\s*(se|ultra|series)?\b", "apple watch"),
     (r"(?<!\bpro\s)(?<!\bna\s)\bplaystation\s*(5|4|3|2)?\b|(?<!\bpro\s)(?<!\bna\s)\bps\s*([5432])\b", "playstation"),
@@ -642,10 +637,6 @@ def extract_model_signature(title):
             ym = re.search(r"\b(201[5-9]|202[0-6])\b", t)
             if ym:
                 model = ym.group(1)
-    elif device == "samsung galaxy":
-        m_sg = re.search(r"\b(z\s*(?:fold|flip)\s*\d{1,2}|s\d{2}|a\d{2}|note\s*\d{2})\b", t)
-        if m_sg:
-            model = re.sub(r"\s+", " ", m_sg.group(1)).strip()
     elif device == "iphone":
         if re.search(r"\biphone\s*duo\b", t):
             model = "duo"
@@ -673,24 +664,16 @@ def extract_model_signature(title):
                                     break
                         break
     elif device in ("ipad", "apple watch", "galaxy watch", "imac"):
-        if device == "ipad":
-            m_chip = re.search(r"\b(a1[4-9]|m[1-5])\b", t)
-            m_yr = re.search(r"\b(202[0-6])\b", t)
-            if m_chip:
-                model = m_chip.group(1)
-            elif m_yr:
-                model = m_yr.group(1)
-        if not model:
-            for i, w in enumerate(words):
-                if w in (device.split()[0], "watch", "iwatch"):
-                    for j in range(i + 1, min(i + 4, len(words))):
-                        if re.fullmatch(r"\d{1,4}", words[j]):
-                            nxt = words[j + 1] if j + 1 < len(words) else ""
-                            if nxt in ("gb", "tb", "g", "t") or words[j] in STORAGE_NUMBERS:
-                                continue
-                            model = words[j]
-                            break
-                    break
+        for i, w in enumerate(words):
+            if w in (device.split()[0], "watch", "iwatch"):
+                for j in range(i + 1, min(i + 4, len(words))):
+                    if re.fullmatch(r"\d{1,4}", words[j]):
+                        nxt = words[j + 1] if j + 1 < len(words) else ""
+                        if nxt in ("gb", "tb", "g", "t") or words[j] in STORAGE_NUMBERS:
+                            continue
+                        model = words[j]
+                        break
+                break
         if not model and device == "apple watch":
             if "ultra" in mods:
                 model = "ultra"
@@ -702,7 +685,7 @@ def extract_model_signature(title):
         elif "lcd" in mods or storage in ("64gb", "256gb", "512gb"):
             model = "lcd"
     elif device == "airpods":
-        m2 = re.search(r"\bairpods\s*(?:pro|max)?\s*([1-5])\b", t)
+        m2 = re.search(r"\bairpods\s*(?:pro|max)?\s*([1-4])\b", t)
         if m2:
             model = m2.group(1)
         elif "max" in mods:
@@ -710,7 +693,7 @@ def extract_model_signature(title):
         elif "pro" in mods:
             model = "pro"
     elif device == "nintendo switch":
-        m2 = re.search(r"\bswitch\s*(1|2|oled|lite)\b", t)
+        m2 = re.search(r"\bswitch\s*(2|oled|lite)\b", t)
         if m2:
             model = m2.group(1)
         elif "oled" in mods:
@@ -759,7 +742,7 @@ def extract_model_signature(title):
                 num = ""
             model = ("%s %s" % (series, num)).strip()
     elif device == "insta360":
-        m2 = re.search(r"\b(x[2-7]|ace\s*(?:pro\s*)?\d|go\s*\d(?:s)?|one\s*(?:rs|r|x\d?)|luna(?:\s*ultra)?)\b", t)
+        m2 = re.search(r"\b(x[2-5]|ace\s*(?:pro\s*)?\d|go\s*\d(?:s)?|one\s*(?:rs|r|x\d?))\b", t)
         if m2:
             model = re.sub(r"\s+", " ", m2.group(1)).strip()
     elif device in ("rtx", "gtx", "radeon"):
@@ -770,10 +753,6 @@ def extract_model_signature(title):
         m2 = re.search(r"\bv\s*(\d{1,2})\b", t)
         if m2:
             model = "v%s" % m2.group(1)
-        elif "wash g1" in t or "g1 wash" in t:
-            model = "wash g1"
-        elif "ontrac" in t:
-            model = "ontrac"
         elif "airwrap" in t:
             model = "airwrap"
         elif "supersonic" in t:
@@ -1049,35 +1028,6 @@ def fetch_live_market_prices(model_query, prices_data=None, target_key=None):
     return _collect_live_prices(model_query, prices_data=prices_data, target_key=target_key)
 
 
-_TITLE_QUERY_NOISE_RE = re.compile(
-    r"\b(?:prod[aá]m|nov[yýaáeé]|z[aá]ruk[aou]|komplet(?:n[ií])?|balen[ií]|stav|top|cena|k[čc]|czk|"
-    r"gb|tb|ram|ssd|hdd|wifi|wi-fi|5g|lte|oled|amoled|fhd|4k|hz|dph|odpo[čc]et)\b",
-    re.I,
-)
-
-
-def _fallback_title_query(title):
-    t = re.sub(r"[^\w\s-]+", " ", title or "", flags=re.UNICODE)
-    t = _TITLE_QUERY_NOISE_RE.sub(" ", t)
-    tokens = [w for w in t.split() if len(w) >= 2 and not re.fullmatch(r"\d{4,}", w)]
-    if len(tokens) < 2:
-        return ""
-    return " ".join(tokens[:4])
-
-
-def _is_radar_eligible_without_sig(ad):
-    """Проверяет, заслуживает ли лот без точной сигнатуры модели живого поиска / оценки Gemini."""
-    price = ad.get("price") or 0
-    if price < LOW_STATS_MIN_PRICE_CZK or price > MAX_GADGET_PRICE_CZK:
-        return False
-    t = (ad.get("title") or "").lower()
-    if any(k in t for k in LIQUID_KEYWORDS):
-        return True
-    if any(k in t for k in ("thinkpad", "legion", "rog", "zenbook", "elitebook", "zbook", "ideapad", "pico 4", "retroid")):
-        return True
-    return False
-
-
 def get_market_stats(ad, prices_data):
     """Статистика Bazoš/Sbazar по модели лота: сначала локальная база, при n < 3 — живой поиск.
     При n = 1..2 в режиме радара возвращает приближённую статистику (approximate=True, reliable=False)."""
@@ -1094,29 +1044,7 @@ def get_market_stats(ad, prices_data):
 
     sig = extract_model_signature(ad["title"])
     if not sig:
-        if LOW_STATS_RADAR_ENABLED and _is_radar_eligible_without_sig(ad):
-            fb_q = _fallback_title_query(ad["title"])
-            fb_tag = "fb:%s" % fb_q.lower()
-            if fb_q and fb_tag not in LIVE_QUERIED and LIVE_QUERY_COUNT[0] < LIVE_MAX_QUERIES_PER_RUN:
-                LIVE_QUERIED.add(fb_tag)
-                LIVE_QUERY_COUNT[0] += 1
-                log("  🌐 n < 3 (без шаблона) — живой поиск по названию: «%s»" % fb_q)
-                try:
-                    fb_prices = _collect_live_prices(fb_q, prices_data, target_key=None)
-                except TimeBudgetExceeded:
-                    raise
-                except Exception as e:
-                    log("  🌐 живой поиск по названию не удался: %s" % type(e).__name__)
-                    fb_prices = []
-                save_prices(prices_data)
-                if fb_prices:
-                    pseudo_sig = {"device": fb_q, "model": "", "mods": frozenset(), "storage": None}
-                    p_stats = _build_stats_from_prices(fb_prices, "fb|" + fb_q.lower(), pseudo_sig, approximate=True)
-                    if p_stats:
-                        log("  🌐 выборка по названию: %d цен, ориентир ~%d Kč" % (p_stats["n"], p_stats["median"]))
-                        return p_stats
         return None
-
     key = signature_key(sig)
     query = _model_query(sig, broad=False)
     broad_query = _model_query(sig, broad=True)
@@ -2150,11 +2078,10 @@ _NON_DEVICE_KEYWORDS = [
     "oblečení", "obleceni", "tričko", "tricko", "bunda", "kalhoty", "boty",
     "hračka", "hracka", "hračky", "hracky", "panenka", "lego",
     "byt", "dům", "dum", "pozemek", "nemovitost", "pronájem bytu",
-    "hyundai", "škoda", "skoda", "volkswagen", "vw", "bmw", "audi", "mercedes",
+    "hyundai", "škoda", "skoda", "volkswagen", "bmw", "audi", "mercedes",
     "ford", "toyota", "peugeot", "renault", "citroen", "fiat", "opel",
-    "kia", "mazda", "honda", "suzuki", "volvo", "porsche", "mini cooper", "mini paceman",
+    "kia", "mazda", "honda", "suzuki", "volvo", "mini cooper", "mini paceman",
     "čtyřkolka", "ctyrkolka", "ccm", "t-gdi", "tdi",
-    "sekačka", "sekacka", "sekačky", "sekacky", "vstupenky",
     "technogym", "běžecký pás", "bezecky pas", "treadmill", "konvektomat",
 ]
 
@@ -2524,8 +2451,8 @@ Aukro.cz и Sbazar.cz. Сегодня декабрь 2026 года: оценив
   в Чехии на конец 2026 года, а НЕ цена нового товара в магазине.
 - Опирайся в первую очередь на переданную МЕДИАНУ/ОРИЕНТИР Bazoš/Sbazar по этой модели (не на минимум
   и не на максимум). Если передана полная статистика (n >= 3), не завышай оценку более чем на 10%
-  от медианы. Если статистика помечена как «ПРИБЛИЗИТЕЛЬНАЯ СТАТИСТИКА (n < 3)» или отсутствует,
-  оценивай аккуратно по актуальному рынку б/у в Чехии на конец 2026 года.
+  от медианы. Если статистика помечена как «ПРИБЛИЗИТЕЛЬНАЯ СТАТИСТИКА (n < 3)», оценивай аккуратно
+  по актуальному рынку б/у в Чехии на конец 2026 года с опорой на переданные цены.
 - Для старых базовых iPhone (конец 2026 года, не Pro/Pro Max): реальный б/у рынок в Чехии —
   iPhone 11 ~ 2 500–3 500 Kč, iPhone 12 ~ 3 500–4 800 Kč, iPhone 13 ~ 5 000–6 500 Kč.
   Если статистика по такому телефону дала завышенную цифру — приземляй оценку к реальному рынку 2026 года.
@@ -2854,27 +2781,17 @@ def _low_price_flag(ad, g):
 
 
 def _run_evaluation_pipeline(conn, ad, desc, photo, full_text, prices_data):
-    fp = make_fingerprint(ad, desc=desc)
     ok, reason = hard_prefilter({"title": ad["title"], "snippet": desc, "price": ad["price"]})
     if not ok:
         log("  × жёсткий предфильтр: %s" % reason)
+        fp = make_fingerprint(ad, desc=desc)
         db_mark(conn, ad["id"], fingerprint=fp)
         return True
 
     bazos_stats = get_market_stats(ad, prices_data)
     if not bazos_stats:
-        can_zero_stats = (
-            ZERO_STATS_GEMINI_ENABLED
-            and ZERO_STATS_GEMINI_COUNT[0] < ZERO_STATS_MAX_GEMINI_PER_RUN
-            and _is_radar_eligible_without_sig(ad)
-        )
-        if not can_zero_stats:
-            log("  — пропускаю (недостаточно статистики по модели n < 3)")
-            db_mark(conn, ad["id"], fingerprint=fp)
-            return True
-        ZERO_STATS_GEMINI_COUNT[0] += 1
-        log("  📡 радар (n=0): передаю в Gemini без локальной статистики (%d/%d)" % (
-            ZERO_STATS_GEMINI_COUNT[0], ZERO_STATS_MAX_GEMINI_PER_RUN))
+        log("  — пропускаю (недостаточно статистики по модели n < 3)")
+        return False
 
     stats_text = format_stats_for_prompt(bazos_stats)
     g = ask_gemini(ad, desc, stats_text)
@@ -2883,6 +2800,7 @@ def _run_evaluation_pipeline(conn, ad, desc, photo, full_text, prices_data):
         return False
 
     g = finalize_market(ad, g, bazos_stats)
+    fp = make_fingerprint(ad, desc=desc)
 
     ok, reason = check_deal_criteria(ad, g, bazos_stats, full_text=full_text)
     if ok:
@@ -2891,7 +2809,7 @@ def _run_evaluation_pipeline(conn, ad, desc, photo, full_text, prices_data):
             db_mark(conn, ad["id"], fingerprint=fp)
             return True
         low_price_warn = _low_price_flag(ad, g)
-        is_radar = bool(g.get("_low_stats_radar")) or not bool((bazos_stats or {}).get("reliable"))
+        is_radar = bool(g.get("_low_stats_radar")) or not bool(bazos_stats.get("reliable"))
         log("  ✅ %s — отправляю в Telegram%s" % (
             "РАДАР РЕДКОГО ЛОТА" if is_radar else "СУПЕРВЫГОДА",
             " (с пометкой «Низкая цена»)" if low_price_warn else ""))
@@ -3192,22 +3110,12 @@ def _run_dry_self_tests():
         ("Škoda Octavia 1 Bi-xenonové světla", 2500, "", False),
         ("Apple iPhone 16 Pro 256GB", 18000, "iphone|16|pro", True),
         ("iPhone 17 256", 21000, "iphone|17|", True),
-        ("Samsung Galaxy Z Fold 7", 18000, "samsung galaxy|z fold 7|", True),
-        ("Samsung Galaxy S25 Ultra 12 GB / 1TB", 23000, "samsung galaxy|s25|ultra", True),
-        ("Apple AirPods 5", 2500, "airpods|5|", True),
-        ("iPad mini Cellular 256GB 2024", 14000, "ipad|2024|mini", True),
-        ("iPad a16 256 gb", 12499, "ipad|a16|", True),
-        ("Nintendo Switch 1", 4500, "nintendo switch|1|", True),
-        ("nová Insta360 X6 Essential Bundle", 12500, "insta360|x6|", True),
-        ("Dyson Wash G1", 5900, "dyson|wash g1|", True),
         ("iPhone DUO 256 a 512gb - odpočet DPH - okamžitě k odběru", 2999, "", False),
         ("iPhone Duo 256gb", 36000, "iphone|duo|", True),
         ("2ks baterií pro DJI Mini 3 / Mini 3 Pro / Mini 4 Pro", 1900, "", False),
         ("DJI Mini 4 Pro Fly More Combo s 3 bateriemi", 16500, "dji|mini 4|pro", True),
         ("Konvektomat - Convotherm OES mini", 49900, "", False),
         ("Technogym Artis Run Live", 35000, "", False),
-        ("Porsche Taycan, GTS SPORT TURISMO", 1899900, "", False),
-        ("Robotická sekačky LUBA mini AWD LiDAR", 58990, "", False),
     ]
     for title, price, expected_key, expected_ok in sample_titles:
         ok, reason = hard_prefilter({"title": title, "snippet": "", "price": price})
