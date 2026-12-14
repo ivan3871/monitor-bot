@@ -36,8 +36,8 @@ GEMINI_TIMEOUT = 12
 GEMINI_COOLDOWN_SEC = 18
 
 SEARCH_KEYWORDS = [
-    "Ray-Ban Meta", "DJI", "Avata", "Mini 4", "PlayStation 5", "PS5", "Meta Quest",
-    "Oculus", "Apple Watch", "AirPods", "Garmin", "GoPro", "Insta360", "projektor",
+    "Ray-Ban Meta", "DJI", "Avata", "Mini 4", "PlayStation 5", "PS5", "Xbox", "Meta Quest",
+    "Oculus", "Apple Watch", "Huawei Watch", "Huawei D2", "Huawei D3", "AirPods", "Garmin", "GoPro", "Insta360", "projektor",
     "Steam Deck", "Nintendo Switch", "Dyson", "MacBook", "iPad",
 ]
 
@@ -92,6 +92,11 @@ ACCESSORY_BUNDLE_PHRASES = [
     "včetně pouzdra", "vcetne pouzdra",
     "včetně krabice", "vcetne krabice",
     "s krabicí", "s krabici",
+    "s ovladačem", "s ovladacem",
+    "se 2 ovladači", "se 2 ovladaci", "se dvěma ovladači", "se dvema ovladaci",
+    "2 ovladače", "2 ovladace", "2x ovladač", "2x ovladac",
+    "včetně ovladače", "vcetne ovladace",
+    "fly more", "combo",
 ]
 
 BATTERY_ONLY_RE = re.compile(r"(?<!\w)(?:baterie|baterií|baterii|akumulátor|akumulator)(?!\w)", re.I)
@@ -102,6 +107,20 @@ BATTERY_BUNDLE_RE = re.compile(
 )
 SHOWCASE_BAIT_RE = re.compile(r"odpočet\s*dph|odpocet\s*dph", re.I)
 IMMEDIATE_PICKUP_RE = re.compile(r"okamžitě\s*k\s*odběru|okamzite\s*k\s*odberu", re.I)
+
+# Маркеры комплектации дронов (тушка vs комплект)
+DRONE_ONLY_RE = re.compile(
+    r"\b(?:drone\s*only|pouze\s*dron|jen\s*dron|samotný\s*dron|samotny\s*dron"
+    r"|bez\s*ovladače|bez\s*ovladace|bez\s*brýlí|bez\s*bryli|bez\s*příslušenství|bez\s*prislusenstvi"
+    r"|care\s*refresh|výměně\s*v\s*rámci|vymene\s*v\s*ramci|po\s*výměně|po\s*vymene"
+    r"|náhradní\s*kus|nahradni\s*kus|servisní\s*kus|servisni\s*kus)\b",
+    re.I,
+)
+DRONE_COMBO_RE = re.compile(
+    r"\b(?:fly\s*more|combo|goggles|brýle|bryle|motion\s*\d*|rc\s*\d*|fpv\s*controller"
+    r"|ovladač|ovladac|nabíjecí\s*hub|nabijeci\s*hub|3\s*bateri|2\s*bateri|s\s*bateriemi)\b",
+    re.I,
+)
 
 
 # Железные маркеры мошенничества в тексте (применяются вместе с «аномально низкой ценой»)
@@ -214,7 +233,7 @@ USE_LIQUID_PREFILTER = False
 LIQUID_KEYWORDS = [
     "playstation", "ps5", "ps4", "ps 5", "ps 4", "xbox", "nintendo", "switch", "steam deck",
     "dji", "mavic", "avata", "fpv", "dron", "drone",
-    "iphone", "macbook", "ipad", "apple", "airpods", "watch", "mac mini", "imac",
+    "iphone", "macbook", "ipad", "apple", "airpods", "watch", "huawei", "mac mini", "imac",
     "sony", "canon", "nikon", "fuji", "gopro", "insta360", "lumix", "objektiv",
     "fotoaparát", "fotoaparat", "kamera", "rtx", "gtx", "radeon", "geforce",
     "nvidia", "grafick", "herní", "gaming", "notebook", "laptop",
@@ -516,16 +535,13 @@ def make_fingerprint(ad, desc=""):
 
 
 # ---------------- ИДЕНТИФИКАЦИЯ МОДЕЛИ (для статистики) ------------
-# Аксессуары/рули, которые лишь «совместимы» с консолью — это не консоль.
 CONSOLE_ACCESSORY_RE = re.compile(
     r"\b(?:logitech|thrustmaster|fanatec|volant\w*|ped[aá]l\w*|[rř]adic[ií]|p[aá]ka)\b"
 )
-# Совместимость в скобках: «(PS5, PS4, PC», «(PS5/PS4/PC)» — скобка может быть не закрыта.
 CONSOLE_COMPAT_RE = re.compile(
     r"\(\s*(?:ps\s?[1-5]|playstation(?:\s*[1-5])?|xbox(?:\s*(?:series\s*[xs]|one|360))?|switch|pc|wii)"
     r"\s*[,/+&]\s*(?:ps\s?[1-5]|playstation|xbox|switch|pc|wii)\b"
 )
-# Целые ПК/ноутбуки не должны попадать в статистику отдельных видеокарт.
 GPU_SYSTEM_RE = re.compile(
     r"\b(?:herní\s*pc|herni\s*pc|gaming\s*pc|sestav\w*|počítač\w*|pocitac\w*|ryzen|core\s*i[3579]|i[3579]|notebook\w*|laptop\w*)\b"
 )
@@ -539,6 +555,7 @@ DEVICE_PATTERNS = [
     (r"\bimac\b", "imac"),
     (r"\bairpods\s*(pro|max)?\b", "airpods"),
     (r"\bgalaxy\s*watch\b", "galaxy watch"),
+    (r"\bhuawei\s*(?:watch|d\s*[23])\b|\bwatch\s*d[23]?\b", "huawei watch"),
     (r"\bgarmin\b", "garmin"),
     (r"\b(?:apple\s*|i)watch\s*(se|ultra|series)?\b", "apple watch"),
     (r"(?<!\bpro\s)(?<!\bna\s)\bplaystation\s*(5|4|3|2)?\b|(?<!\bpro\s)(?<!\bna\s)\bps\s*([5432])\b", "playstation"),
@@ -576,12 +593,23 @@ APPLE_CHIP_RE = re.compile(r"\b(m[1-5])(?:\s*(pro|max|ultra))?\b", re.I)
 STORAGE_NUMBERS = {"64", "128", "256", "512", "1000", "1024", "2000", "2048"}
 
 
-def extract_model_signature(title):
+def _detect_drone_kit(text):
+    """Определяет комплектацию дрона DJI по заголовку/описанию: 'drone_only', 'combo' или None."""
+    if not text:
+        return None
+    if DRONE_ONLY_RE.search(text):
+        return "drone_only"
+    if DRONE_COMBO_RE.search(text):
+        return "combo"
+    return None
+
+
+def extract_model_signature(title, desc=""):
     if not title:
         return None
+    full_for_kit = "%s %s" % (title, desc or "")
     t = title.lower()
     def _strip_price(m):
-        # «17 256», «15 128», «13 128 gb» — это модель + память, а не цена, если нет валюты
         if not m.group(2) and m.group(1)[-3:] in ("128", "256", "512"):
             return m.group(0)
         return " "
@@ -654,6 +682,7 @@ def extract_model_signature(title):
             mods.add(chip)
 
     model = None
+    kit = None
     if device == "macbook":
         cm = APPLE_CHIP_RE.search(t)
         if cm:
@@ -717,6 +746,15 @@ def extract_model_signature(title):
                 model = m_y.group(1)
             elif m_a:
                 model = m_a.group(1)
+    elif device == "huawei watch":
+        m_hw = re.search(r"\b(?:watch|huawei)\s*(d\s*[23]?|gt\s*\d(?:\s*pro)?|ultimate|fit\s*\d(?:\s*pro)?|\d(?:\s*pro)?)\b", t)
+        if m_hw:
+            model = re.sub(r"\s+", "", m_hw.group(1)).lower()
+            if model.startswith("gt"):
+                model = "gt " + model[2:]
+            elif model.startswith("fit"):
+                model = "fit " + model[3:]
+            model = model.strip()
     elif device == "steam deck":
         if "oled" in mods:
             model = "oled"
@@ -740,7 +778,7 @@ def extract_model_signature(title):
             model = "lite"
         elif ("nintendo" in t
               and not re.search(r"\b(hry|hra|hru|her|game|games|joy\s*con|dock|sluchátka|sluchatka|pelta)\b", t)):
-            model = "1"   # обычная Switch без приставок (Switch 1)
+            model = "1"
     elif device == "gopro":
         m2 = re.search(r"\b(?:hero\s*)?(\d{1,2}|max)\b", t)
         if m2:
@@ -753,6 +791,11 @@ def extract_model_signature(title):
         m2 = re.search(r"\bseries\s*([xs])\b", t)
         if m2:
             model = "series %s" % m2.group(1)
+        elif re.search(r"\bone\s*([xs])\b", t):
+            m3 = re.search(r"\bone\s*([xs])\b", t)
+            model = "one %s" % m3.group(1)
+        elif re.search(r"\bone\b", t):
+            model = "one"
     elif device == "dji":
         m2 = re.search(r"\b(mini|avata|mavic|air|flip|neo|osmo|pocket|action)\s*(\d{1,3})?\b", t)
         if m2:
@@ -761,6 +804,10 @@ def extract_model_signature(title):
             m3 = re.search(r"\b(\d)\b", t)
             if m3:
                 model = m3.group(1)
+        if model and any(model.startswith(k) for k in ("mini", "avata", "mavic", "air", "flip", "neo")):
+            kit = _detect_drone_kit(full_for_kit)
+            if kit:
+                mods.add(kit)
     elif device in ("meta quest", "oculus"):
         m2 = re.search(r"\bquest\s*(\d+)(?:\s*s\b)?", t)
         if m2:
@@ -827,6 +874,7 @@ def extract_model_signature(title):
         "model": model,
         "mods": frozenset(mods),
         "storage": storage,
+        "kit": kit,
     }
 
 
@@ -886,7 +934,7 @@ def save_prices(data):
         log("⚠ не удалось сохранить %s: %s" % (PRICES_PATH, e))
 
 
-def remember_bazos_price(ad, data):
+def remember_bazos_price(ad, data, desc=""):
     if ad.get("source") not in ("bazos", "sbazar"):
         return
     price = ad.get("price")
@@ -896,7 +944,7 @@ def remember_bazos_price(ad, data):
     for w in HARD_STOP_WORDS + TITLE_ONLY_STOP_WORDS:
         if w in title_l:
             return
-    sig = extract_model_signature(ad.get("title") or "")
+    sig = extract_model_signature(ad.get("title") or "", desc or ad.get("snippet") or "")
     if not sig:
         return
     key = signature_key(sig)
@@ -958,10 +1006,10 @@ def _build_stats_from_prices(prices, key, sig, approximate=False):
     }
 
 
-def lookup_price_stats(title, data, allow_partial=False):
+def lookup_price_stats(title, data, allow_partial=False, desc=""):
     if not isinstance(data, dict) or not data:
         return None, None, []
-    sig = extract_model_signature(title)
+    sig = extract_model_signature(title, desc)
     if not sig:
         return None, None, []
     key = signature_key(sig)
@@ -978,17 +1026,24 @@ def lookup_price_stats(title, data, allow_partial=False):
     return _build_stats_from_prices(prices, key, sig, approximate=False), key, prices
 
 
-_QUERY_SKIP_MODS = {"amoled", "sapphire", "solar"}
+_QUERY_SKIP_MODS = {"amoled", "sapphire", "solar", "drone_only"}
 
 
 def _model_query(sig, broad=False):
     """Поисковый запрос по сигнатуре модели: точный или запасной широкий без памяти/лишних слов."""
     base = "%s %s" % (sig["device"], sig["model"])
+    if sig["device"] == "dji" and sig.get("kit") == "combo":
+        if broad:
+            return re.sub(r"\s+", " ", base + " combo").strip()
     if broad:
         return re.sub(r"\s+", " ", base).strip()
     seen = set(base.lower().split()) | _QUERY_SKIP_MODS
     parts = [base]
     for m in sorted(sig["mods"]):
+        if m == "combo":
+            parts.append("combo")
+            seen.add("combo")
+            continue
         tokens = [tok for tok in m.lower().split() if tok not in seen]
         if tokens:
             seen.update(tokens)
@@ -1058,7 +1113,7 @@ def _collect_live_prices(model_query, prices_data=None, target_key=None):
         ok, _reason = hard_prefilter({"title": a["title"], "snippet": a.get("snippet", ""), "price": a["price"]})
         if not ok:
             continue
-        sig = extract_model_signature(a["title"])
+        sig = extract_model_signature(a["title"], a.get("snippet", ""))
         groups.setdefault(signature_key(sig) if sig else "", []).append(a)
 
     result = []
@@ -1084,21 +1139,22 @@ def fetch_live_market_prices(model_query, prices_data=None, target_key=None):
     return _collect_live_prices(model_query, prices_data=prices_data, target_key=target_key)
 
 
-def get_market_stats(ad, prices_data):
+def get_market_stats(ad, prices_data, desc=""):
     """Статистика Bazoš/Sbazar по модели лота: сначала локальная база, при n < 3 — живой поиск.
     При n = 1..2 в режиме радара возвращает приближённую статистику (approximate=True, reliable=False)."""
     if not isinstance(prices_data, dict):
         return None
-    stats, key, prices = lookup_price_stats(ad["title"], prices_data, allow_partial=False)
+    full_desc = desc or ad.get("snippet") or ""
+    stats, key, prices = lookup_price_stats(ad["title"], prices_data, allow_partial=False, desc=full_desc)
     if stats:
         log("  📈 Bazoš/Sbazar: %s (%d лотов, медиана %d Kč)" % (key, stats["n"], stats["median"]))
         return stats
 
     if not LIVE_STATS_ENABLED or ad.get("price", 0) < LIVE_STATS_MIN_PRICE_CZK:
-        partial_stats, _, _ = lookup_price_stats(ad["title"], prices_data, allow_partial=True)
+        partial_stats, _, _ = lookup_price_stats(ad["title"], prices_data, allow_partial=True, desc=full_desc)
         return partial_stats if (LOW_STATS_RADAR_ENABLED and partial_stats) else None
 
-    sig = extract_model_signature(ad["title"])
+    sig = extract_model_signature(ad["title"], full_desc)
     if not sig:
         return None
     key = signature_key(sig)
@@ -1118,7 +1174,7 @@ def get_market_stats(ad, prices_data):
             log("  🌐 живой поиск не удался: %s" % type(e).__name__)
             prices = []
         save_prices(prices_data)
-        stats, _, prices = lookup_price_stats(ad["title"], prices_data, allow_partial=False)
+        stats, _, prices = lookup_price_stats(ad["title"], prices_data, allow_partial=False, desc=full_desc)
         if stats:
             log("  🌐 live-статистика: %d цен, медиана %d Kč" % (stats["n"], stats["median"]))
             return stats
@@ -1127,9 +1183,13 @@ def get_market_stats(ad, prices_data):
         sig["device"] in ("ipad", "iphone", "macbook")
         and (not sig.get("model") or re.fullmatch(r"20\d{2}|\d{1,2}", str(sig.get("model"))))
     )
+    # Для дронов широкий поиск без указания комплектации запрещён, чтобы тушки не мешались с combo
+    if sig["device"] == "dji" and sig.get("kit") != "combo":
+        ambiguous_broad = True
+
     if (LOW_STATS_RADAR_ENABLED and LOW_STATS_BROAD_SEARCH_ENABLED
             and not ambiguous_broad and broad_query and broad_query != query):
-        broad_tag = "broad:%s:%s" % (sig["device"], sig["model"])
+        broad_tag = "broad:%s:%s:%s" % (sig["device"], sig["model"], sig.get("kit") or "")
         if broad_tag not in LIVE_QUERIED and LIVE_QUERY_COUNT[0] < LIVE_MAX_QUERIES_PER_RUN:
             LIVE_QUERIED.add(broad_tag)
             LIVE_QUERY_COUNT[0] += 1
@@ -1142,7 +1202,7 @@ def get_market_stats(ad, prices_data):
                 log("  🌐 запасной поиск не удался: %s" % type(e).__name__)
                 broad_prices = []
             save_prices(prices_data)
-            stats, _, prices = lookup_price_stats(ad["title"], prices_data, allow_partial=False)
+            stats, _, prices = lookup_price_stats(ad["title"], prices_data, allow_partial=False, desc=full_desc)
             if stats:
                 log("  🌐 live-статистика: %d цен, медиана %d Kč" % (stats["n"], stats["median"]))
                 return stats
@@ -1154,7 +1214,7 @@ def get_market_stats(ad, prices_data):
                         p_stats["n"], p_stats["median"]))
                     return p_stats
 
-    partial_stats, _, _ = lookup_price_stats(ad["title"], prices_data, allow_partial=True)
+    partial_stats, _, _ = lookup_price_stats(ad["title"], prices_data, allow_partial=True, desc=full_desc)
     if partial_stats and LOW_STATS_RADAR_ENABLED:
         log("  🌐 живой поиск дал %d подходящих цен — передаю в радар (n < %d)" % (
             partial_stats["n"], PRICES_STATS_MIN_SAMPLES))
@@ -1169,10 +1229,11 @@ def format_stats_for_prompt(stats):
         return "нет точного совпадения по модели на Bazoš/Sbazar (n < 3)"
     sig = stats["sig"]
     mods = ", ".join(sorted(sig["mods"])) or "без модификаций"
+    n_note = "n=%d < 3, радар редких/дешёвых лотов" % stats["n"] if stats["n"] < PRICES_STATS_MIN_SAMPLES else "n=%d, выборка по ядру модели" % stats["n"]
     prefix = (
-        "ПРИБЛИЗИТЕЛЬНАЯ СТАТИСТИКА (n=%d < 3, радар редких/дешёвых лотов): %s %s (%s, память: %s). "
-        "ОРИЕНТИР — %d Kč (диапазон %d–%d Kč). Учитывай, что данных мало: проверяй модель и состояние особенно внимательно."
-    ) % (stats["n"], sig["device"].upper(), sig["model"], mods, sig["storage"] or "не указана",
+        "ПРИБЛИЗИТЕЛЬНАЯ СТАТИСТИКА (%s): %s %s (%s, память: %s). "
+        "ОРИЕНТИР — %d Kč (диапазон %d–%d Kč). Учитывай, что выборка широкая: проверяй модификацию и состояние внимательно."
+    ) % (n_note, sig["device"].upper(), sig["model"], mods, sig["storage"] or "не указана",
          stats["median"], stats["min"], stats["max"])
     if stats.get("approximate"):
         return prefix
@@ -2197,8 +2258,15 @@ def hard_prefilter(ad, keyword=None):
     if m:
         return False, "нерелевантный товар «%s»" % m.group(0)
 
-    sig = extract_model_signature(title)
+    sig = extract_model_signature(title, snippet)
     if sig:
+        if sig["device"] == "dji" and sig.get("kit") == "drone_only":
+            return False, "голый дрон без комплекта (Drone Only)"
+        if sig["device"] == "huawei watch":
+            if re.search(r"\b(?:fit|band|kids|talkband|watch\s*se|gt\s*[123e]|gt\s*runner|watch\s*[123])\b", title_l):
+                return False, "бюджетная/старая модель Huawei (%s)" % title
+            if not sig["model"] and price < 3500:
+                return False, "недорогие Huawei Watch без точной модели (%s Kč)" % price
         if sig["device"] == "iphone" and sig["model"] == "duo" and price < 15000:
             return False, "слишком низкая цена (%s Kč) для iPhone Duo (фейк/аксессуар)" % price
         if (sig["device"] in ("iphone", "macbook", "ipad", "playstation", "meta quest", "dji")
@@ -2509,6 +2577,11 @@ Aukro.cz и Sbazar.cz. Сегодня декабрь 2026 года: оценив
   и не на максимум). Если передана полная статистика (n >= 3), не завышай оценку более чем на 10%
   от медианы. Если статистика помечена как «ПРИБЛИЗИТЕЛЬНАЯ СТАТИСТИКА (n < 3)», оценивай аккуратно
   по актуальному рынку б/у в Чехии на конец 2026 года с опорой на переданные цены.
+- ДРОНЫ DJI (КРИТИЧНО): строго различай голую тушку («Drone Only», «pouze dron», замена по Care Refresh
+  без пульта/очков/хаба) и полный комплект («Fly More Combo», с очками Goggles, контроллером RC/Motion,
+  зарядным хабом и доп. батареями). Если в описании НЕ указаны пульт/очки/Combo, или речь о замене
+  по Care Refresh — это голая тушка! Она стоит в 2–2.5 раза дешевле Combo — НИКОГДА не оценивай тушку
+  по цене Combo и ставь для неё should_notify=false, deal_score <= 3.
 - Для старых базовых iPhone (конец 2026 года, не Pro/Pro Max): реальный б/у рынок в Чехии —
   iPhone 11 ~ 2 500–3 500 Kč, iPhone 12 ~ 3 500–4 800 Kč, iPhone 13 ~ 5 000–6 500 Kč.
   Если статистика по такому телефону дала завышенную цифру — приземляй оценку к реальному рынку 2026 года.
@@ -2543,10 +2616,11 @@ iCloud: формулировки «odhlášený iCloud», «bez iCloud», «iClo
 iCloud не дефект. is_broken=true — только при реальных признаках блокировки или кражи:
 «zamčený iCloud», «Activation Lock», «blokovaný», MDM, чужие документы/чек.
 
-is_liquid=true для: консолей (PS5, Xbox, Switch OLED, Switch 2, Steam Deck), дронов DJI (Avata, Mini, Air, Mavic),
+is_liquid=true для: консолей (PS5, Xbox Series S / Series X, Switch OLED, Switch 2, Steam Deck),
+дронов DJI (Avata, Mini, Air, Mavic — предпочтительно в комплекте Fly More Combo / с пультом/очками),
 умных очков (Ray-Ban Meta), VR (Meta Quest, Oculus), техники Apple (iPhone, MacBook M-серии, iPad Pro/Air,
-Apple Watch, AirPods Pro/Max), часов Garmin, современных экшн-камер (GoPro, Insta360), проекторов,
-мощных игровых ноутбуков и видеокарт RTX/Radeon.
+Apple Watch, AirPods Pro/Max), часов Garmin и дорогих Huawei Watch (ТОЛЬКО Watch D / D2 / D3, Ultimate, GT 4 / GT 5 Pro, Watch 4 / 5 Pro — бюджетные Huawei Watch Fit, Band, SE и старые GT 1/2/3 помечай is_liquid=false), современных
+экшн-камер (GoPro, Insta360), проекторов, мощных игровых ноутбуков и видеокарт RTX/Radeon.
 
 is_liquid=false для нишевого/устаревшего/бытовой техники/крупногабарита (стиралки, холодильники,
 посудомойки, плиты, ТВ от 43"). Для крупной техники is_target_item=false.
@@ -2558,7 +2632,7 @@ is_liquid=false для нишевого/устаревшего/бытовой т
 {{"is_target_item": bool, "is_broken": bool, "is_liquid": bool,
 "estimated_market_used_czk": int, "deal_score": int, "should_notify": bool, "summary_ru": str}}
 
-summary_ru — 1-3 предложения по-русски: модель, состояние, почему выгодно или нет.
+summary_ru — 1-3 предложения по-русски: модель, комплектация, состояние, почему выгодно или нет.
 Если цена подозрительно низкая, но железных маркеров скама нет — начни summary_ru с
 «⚠️ Низкая цена — проверить при встрече. »"""
 
@@ -2778,8 +2852,11 @@ def tg_send_photo_file(ad, photo_url, caption):
     return True
 
 
-def tg_header(ad, is_radar=False):
-    prefix = "📡 [Радар • мало данных] " if is_radar else ""
+def tg_header(ad, is_radar=False, n_samples=0):
+    if is_radar:
+        prefix = "📡 [Радар • широкая выборка] " if n_samples >= PRICES_STATS_MIN_SAMPLES else "📡 [Радар • мало данных] "
+    else:
+        prefix = ""
     if ad.get("source") == "aukro":
         if ad.get("sale_type") == "auction":
             m = ad.get("minutes_left")
@@ -2799,19 +2876,26 @@ def tg_deal(ad, g, photo, bazos_stats=None, low_price_warn=False, conn=None):
         extra = "\n📈 Bazoš/Sbazar: %d лотов, медиана %d Kč (диапазон %d–%d Kč)" % (
             bazos_stats["n"], bazos_stats["median"], bazos_stats["min"], bazos_stats["max"])
     elif bazos_stats:
-        extra = "\n📈 Bazoš/Sbazar: мало данных (n=%d < 3), ориентир ~%d Kč (диапазон %d–%d Kč)" % (
-            bazos_stats["n"], bazos_stats["median"], bazos_stats["min"], bazos_stats["max"])
+        if bazos_stats["n"] < PRICES_STATS_MIN_SAMPLES:
+            extra = "\n📈 Bazoš/Sbazar: мало данных (n=%d < 3), ориентир ~%d Kč (диапазон %d–%d Kč)" % (
+                bazos_stats["n"], bazos_stats["median"], bazos_stats["min"], bazos_stats["max"])
+        else:
+            extra = "\n📈 Bazoš/Sbazar: широкая выборка по модели (%d лотов), ориентир ~%d Kč (диапазон %d–%d Kč)" % (
+                bazos_stats["n"], bazos_stats["median"], bazos_stats["min"], bazos_stats["max"])
     else:
         extra = "\n📈 Bazoš/Sbazar: точной статистики по модели мало (n < 3)"
     warn = ""
     if low_price_warn:
         warn = "\n⚠️ Низкая цена — проверить при встрече."
     if is_radar:
-        warn += "\n⚠️ Мало данных (n < 3) — проверь рынок и модель вручную."
+        if bazos_stats and bazos_stats["n"] >= PRICES_STATS_MIN_SAMPLES:
+            warn += "\n⚠️ Широкая выборка по модели — сверь точную модификацию вручную."
+        else:
+            warn += "\n⚠️ Мало данных (n < 3) — проверь рынок и модель вручную."
     loc_line = format_location_line(ad.get("city"), conn=conn)
     text = ("%s\n\n💰 Цена: %s Kč\n📊 Рынок (б/у): ~%s Kč\n💸 Экономия: ~%s Kč (%d%%)\n"
             "⭐ Оценка: %s/10\n📍 %s%s\n\n%s\n\n🔗 %s%s") % (
-        tg_header(ad, is_radar=is_radar), ad["price"], market, saving,
+        tg_header(ad, is_radar=is_radar, n_samples=(bazos_stats or {}).get("n", 0)), ad["price"], market, saving,
         round(saving * 100 / market) if market else 0,
         g.get("deal_score"), loc_line, extra, g.get("summary_ru", ""), ad["url"], warn)
     if photo:
@@ -2837,6 +2921,8 @@ def _low_price_flag(ad, g):
 
 
 def _run_evaluation_pipeline(conn, ad, desc, photo, full_text, prices_data):
+    if prices_data is not None:
+        remember_bazos_price(ad, prices_data, desc=desc)
     ok, reason = hard_prefilter({"title": ad["title"], "snippet": desc, "price": ad["price"]})
     if not ok:
         log("  × жёсткий предфильтр: %s" % reason)
@@ -2844,9 +2930,9 @@ def _run_evaluation_pipeline(conn, ad, desc, photo, full_text, prices_data):
         db_mark(conn, ad["id"], fingerprint=fp)
         return True
 
-    bazos_stats = get_market_stats(ad, prices_data)
+    bazos_stats = get_market_stats(ad, prices_data, desc=desc)
     if not bazos_stats:
-        if not extract_model_signature(ad["title"]):
+        if not extract_model_signature(ad["title"], desc):
             log("  — пропускаю (модель не распознана)")
         else:
             log("  — пропускаю (недостаточно статистики по модели n < 3)")
@@ -2967,7 +3053,7 @@ def handle_new_ads(conn, new_ads, first_run, counter, sb=None, prices_data=None,
             db_mark(conn, ad["id"], fingerprint=fp)
             continue
 
-        if not extract_model_signature(ad.get("title") or ""):
+        if not extract_model_signature(ad.get("title") or "", ad.get("snippet") or ""):
             log("  ⊘ модель не распознана, пропускаю без загрузки страницы: %s" % ad["title"][:50])
             db_mark(conn, ad["id"])
             continue
@@ -3041,7 +3127,7 @@ def run_cycle_bazos(conn, first_run, prices_data, phone_state):
         if DRY_RUN:
             for a in ads[:10]:
                 hard_prefilter(a)
-                extract_model_signature(a["title"])
+                extract_model_signature(a["title"], a.get("snippet", ""))
             log("  [DRY-RUN] проверка карточек пройдена (%d шт.)" % min(len(ads), 10))
             return
 
@@ -3168,6 +3254,15 @@ def _run_dry_self_tests():
     """Быстрая самопроверка ключевых парсеров и фильтров для --dry-run."""
     sample_titles = [
         ("PS5 Pro se zárukou", 31500, "playstation|5|pro", True),
+        ("Xbox Series X 1TB + 2 ovladače", 7500, "xbox|series x|series x", True),
+        ("Xbox Series S 512GB", 3800, "xbox|series s|series s", True),
+        ("Huawei Watch D2 černé, záruka", 4900, "huawei watch|d2|", True),
+        ("Huawei Watch D měření tlaku", 3500, "huawei watch|d|", True),
+        ("Huawei D2 černé", 4800, "huawei watch|d2|", True),
+        ("Huawei D3 nové", 6500, "huawei watch|d3|", True),
+        ("Huawei Watch Fit 2", 1200, "", False),
+        ("Huawei Watch GT 2 Pro", 1500, "", False),
+        ("Huawei Band 8", 600, "", False),
         ("Garmin Epix Pro (Gen 2) 51 mm, AMOLED", 6399, "garmin|epix 2|amoled,pro", True),
         ("Garmin Fenix 7X Pro Solar", 9500, "garmin|fenix 7x|pro,solar", True),
         ("Garmin Forerunner AMOLED", 4500, "garmin|forerunner|amoled", True),
@@ -3177,7 +3272,10 @@ def _run_dry_self_tests():
         ("iPhone DUO 256 a 512gb - odpočet DPH - okamžitě k odběru", 2999, "", False),
         ("iPhone Duo 256gb", 36000, "iphone|duo|", True),
         ("2ks baterií pro DJI Mini 3 / Mini 3 Pro / Mini 4 Pro", 1900, "", False),
-        ("DJI Mini 4 Pro Fly More Combo s 3 bateriemi", 16500, "dji|mini 4|mini,mini 4,pro", True),
+        ("DJI Mini 4 Pro Fly More Combo s 3 bateriemi", 16500, "dji|mini 4|combo,mini,mini 4,pro", True),
+        ("DJI Avata 2 Drone Only pouze dron", 8499, "", False),
+        ("Avata 2 po výměně v rámci Care Refresh", 8499, "", False),
+        ("DJI Avata 2 Fly More Combo Goggles 3", 17500, "dji|avata 2|avata 2,combo", True),
         ("Samsung Galaxy S25 Ultra 12 GB / 1TB (Android 17 / One UI 9)", 23000, "samsung|s25|ultra", True),
         ("Samsung Galaxy Z Fold 7", 18000, "samsung|z fold 7|", True),
         ("Samsung Galaxy A56 5G 128gb", 5500, "samsung|a56|", True),
@@ -3200,7 +3298,6 @@ def _run_dry_self_tests():
         ("MSI GeForce RTX 3080 10GB", 12000, "rtx|3080|rtx 3080", True),
         ("Zotac GTX 1070 8GB", 3000, "gtx|1070|gtx 1070", True),
     ]
-    # Эти заголовки не должны получать сигнатуру вовсе (аксессуар к консоли / целый ПК вместо GPU)
     for title in (
         "Logitech G29 Driving Force+ped+páka(PS5,PS4,PS3,PC",
         "Volant Thrustmaster T150 pro PS5 PS4 PC",
@@ -3219,7 +3316,6 @@ def _run_dry_self_tests():
             key = signature_key(sig)
             assert key == expected_key, "signature mismatch for %s: got %s != %s" % (title, key, expected_key)
             _model_query(sig)
-    # Проверка отсечения верхних выбросов (например 249900 Kč)
     st = _build_stats_from_prices([6500, 7000, 7200, 7500, 249900], "ipad|2018|", {"device": "ipad", "model": "2018", "mods": frozenset(), "storage": "64gb"})
     assert st and st["max"] <= 120000 and st["median"] < 10000, "outlier filter failed: %s" % st
     log("  [DRY-RUN] самопроверка парсера моделей и предфильтра OK")
