@@ -747,14 +747,18 @@ def extract_model_signature(title, desc=""):
             elif m_a:
                 model = m_a.group(1)
     elif device == "huawei watch":
-        m_hw = re.search(r"\b(?:watch|huawei)\s*(d\s*[23]?|gt\s*\d(?:\s*pro)?|ultimate|fit\s*\d(?:\s*pro)?|\d(?:\s*pro)?)\b", t)
+        m_hw = re.search(r"\b(?:watch|huawei)\s*(d\s*[23]?|gt\s*\d|ultimate|fit\s*\d|\d)(?:\s+(pro))?\b", t)
         if m_hw:
-            model = re.sub(r"\s+", "", m_hw.group(1)).lower()
-            if model.startswith("gt"):
-                model = "gt " + model[2:]
-            elif model.startswith("fit"):
-                model = "fit " + model[3:]
+            raw_m = re.sub(r"\s+", "", m_hw.group(1)).lower()
+            if raw_m.startswith("gt"):
+                model = "gt " + raw_m[2:]
+            elif raw_m.startswith("fit"):
+                model = "fit " + raw_m[3:]
+            else:
+                model = raw_m
             model = model.strip()
+            if m_hw.group(2):
+                mods.add("pro")
     elif device == "steam deck":
         if "oled" in mods:
             model = "oled"
@@ -987,10 +991,15 @@ def _build_stats_from_prices(prices, key, sig, approximate=False):
         p for p in raw_clean
         if med0 * LIVE_CLUSTER_MIN_RATIO <= p <= med0 * LIVE_CLUSTER_MAX_RATIO
     ] or raw_clean
-    if len(clean_prices) < 6:
-        ref_price = clean_prices[int((len(clean_prices) - 1) * 0.35)]
+    med_val = int(statistics.median(clean_prices))
+    if len(clean_prices) >= 6:
+        ref_price = med_val
+    elif len(clean_prices) >= 4:
+        low_cand = clean_prices[int((len(clean_prices) - 1) * 0.35)]
+        # Не опускаем ориентир ниже 75% медианы на малых выборках, чтобы цена лота не сравнивалась с единичным минимумом
+        ref_price = max(low_cand, int(med_val * 0.75))
     else:
-        ref_price = int(statistics.median(clean_prices))
+        ref_price = med_val
     return {
         "n": len(clean_prices),
         "median": ref_price,
