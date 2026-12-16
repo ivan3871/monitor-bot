@@ -39,6 +39,7 @@ SEARCH_KEYWORDS = [
     "Ray-Ban Meta", "DJI", "Avata", "Mini 4", "PlayStation 5", "PS5", "Xbox", "Meta Quest",
     "Oculus", "Apple Watch", "Huawei Watch", "Huawei D2", "Huawei D3", "AirPods", "Garmin", "GoPro", "Insta360", "projektor",
     "Steam Deck", "Nintendo Switch", "Dyson", "MacBook", "iPad",
+    "ROG Ally", "Legion Go", "RTX", "Radeon RX", "WH-1000XM", "Roborock", "Dreame",
 ]
 
 CATEGORY_URLS = [
@@ -238,6 +239,7 @@ LIQUID_KEYWORDS = [
     "fotoaparát", "fotoaparat", "kamera", "rtx", "gtx", "radeon", "geforce",
     "nvidia", "grafick", "herní", "gaming", "notebook", "laptop",
     "ray-ban", "rayban", "meta", "quest", "oculus", "garmin", "projektor", "dyson",
+    "rog ally", "legion go", "1000xm", "roborock", "dreame", "rx ",
 ]
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -543,10 +545,70 @@ CONSOLE_COMPAT_RE = re.compile(
     r"\s*[,/+&]\s*(?:ps\s?[1-5]|playstation|xbox|switch|pc|wii)\b"
 )
 GPU_SYSTEM_RE = re.compile(
-    r"\b(?:herní\s*pc|herni\s*pc|gaming\s*pc|sestav\w*|počítač\w*|pocitac\w*|ryzen|core\s*i[3579]|i[3579]|notebook\w*|laptop\w*)\b"
+    r"\b(?:herní\s*pc|herni\s*pc|gaming\s*pc|sestav\w*|počítač\w*|pocitac\w*|ryzen|core\s*i[3579]|i[3579]|notebook\w*|laptop\w*"
+    r"|desktop|legion\s*(?:[3579]|pro|slim|tower)|zephyrus|victus|helios|katana|nitro\s*(?:5|v)|omen\s*1[567])\b"
+    r"|(?<!\bdo )(?<!\bpro )\bpc\b"
+)
+GPU_ACCESSORY_RE = re.compile(
+    r"^\W*(?:(?:náhradní|nahradni|originální|originalni)\s+)?"
+    r"(?:waterblock|vodní\s*blok|vodni\s*blok|chladič|chladic|ventilátor\w*|ventilator\w*|backplate|riser|držák|drzak)"
 )
 
+# --- Портативные консоли, наушники, роботы-пылесосы ---
+EXTRA_CONSUMABLE_RE = re.compile(
+    r"(?<!\w)(?:mop(?:y|ů|u|em)?|kartáč\w*|kartac\w*|filtr\w*|sáčk\w*|sack[yů]|váleč?c?\w*|valec\w*|"
+    r"náušník\w*|nausnik\w*|polštářk\w*|polstark\w*|ochrann\w*|sklo|grip|skin|příslušenství|prislusenstvi|"
+    r"sada\s+(?:dílů|dilu|náhrad\w*|nahrad\w*))(?!\w)"
+)
+_CONNECTOR_RE = re.compile(r"(?:\+|,|&|(?<!\w)(?:a|i|s|se|vč|vc|včetně|vcetne|plus))\W*(?:\w+(?:ými|ymi|ní|ni|ím|im|ou|ém|em|é)\s+)?$")
+_EXTRA_HOST_RE = re.compile(r"roborock|dreame|rog|legion|sony|xm[3-6]|vysava|sluchát|sluchat|konzol")
+
+
+def _is_consumable_lot(title_l):
+    """True, если основной товар лота — расходник/аксессуар, а не само устройство."""
+    m = EXTRA_CONSUMABLE_RE.search(title_l)
+    if not m:
+        return False
+    before = title_l[:m.start()]
+    return not (_EXTRA_HOST_RE.search(before) and _CONNECTOR_RE.search(before))
+
+
+def _extra_device(t):
+    """(device, model, mods) для новых категорий; None, если это не они. t — нормализованный заголовок."""
+    m = re.search(r"\brog\s*(xbox\s*)?ally(\s*x)?\b", t)
+    if m:
+        model = "rog %sally%s" % ("xbox " if m.group(1) else "", " x" if m.group(2) else "")
+        chip = re.search(r"\bz([12])(\s*extreme)?\b", t)
+        mods = {"z%s%s" % (chip.group(1), " extreme" if chip.group(2) else "")} if chip else set()
+        return "asus", model, mods
+    m = re.search(r"\blegion\s*go(?:\s*(2|s))?\b", t)
+    if m:
+        chip = re.search(r"\bz([12])(\s*(?:extreme|go))?\b", t)
+        mods = {("z%s%s" % (chip.group(1), chip.group(2) or "")).strip()} if chip else set()
+        return "lenovo", ("legion go %s" % (m.group(1) or "")).strip(), mods
+    m = re.search(r"\b(wh|wf)?\s*1000\s*x\s*m\s*([3-6])\b", t)
+    if not m and "sony" in t:
+        m = re.search(r"\b(wh|wf)?\s*xm([3-6])\b", t)
+    if m:
+        kind = m.group(1) or ("wf" if re.search(r"\bwf\b", t) else "wh")
+        return "sony", "%s-1000xm%s" % (kind, m.group(2)), set()
+    m = re.search(r"\b(roborock|dreame)\b", t)
+    if m:
+        brand = m.group(1)
+        mm = re.search(
+            r"\b(qrevo|q\s*revo|saros|dyad|flexi|[sqxlhdrvzfep]\s?\d{1,3}[a-z]?)\b"
+            r"((?:\s*(?:maxv|max|pro|ultra|plus|slim|prime|master|curv\w*|edge|heat|complete|gen\s*\d|[srvc]\b(?!\s+\w+(?:em|ou|ím|í|ami|emi|ce|ech|u)\b)|\d{1,2}[a-z]?\b))*)",
+            t[m.end():],
+        )
+        if not mm:
+            return brand, None, set()
+        head = re.sub(r"\s+", "", mm.group(1))
+        model = re.sub(r"\s+", " ", ("%s %s" % (head, mm.group(2))).replace("qrevo", "qrevo ")).strip()
+        return brand, model, set()
+    return None
+
 DEVICE_PATTERNS = [
+    (r"\brx\s?[5-9]\d{3}\b", "radeon"),
     (r"\biphone\s*(se)?\b", "iphone"),
     (r"\bapple\s*1[0-9]\s*(?:pro|max|plus|mini)\b", "iphone"),
     (r"\bipad\s*(pro|air|mini)?\b", "ipad"),
@@ -584,7 +646,7 @@ DEVICE_PATTERNS = [
 
 MOD_WORDS = {
     "pro", "max", "plus", "mini", "ultra", "slim", "digital", "oled", "lcd", "se", "air", "lite",
-    "gt", "ti", "super", "xt", "xr", "xs", "solar", "sapphire", "amoled",
+    "gt", "ti", "super", "xt", "xtx", "gre", "xr", "xs", "solar", "sapphire", "amoled",
 }
 
 STORAGE_RE = re.compile(r"\b(\d{2,4})\s*(gb|g|tb|t)\b", re.I)
@@ -609,6 +671,8 @@ def extract_model_signature(title, desc=""):
         return None
     full_for_kit = "%s %s" % (title, desc or "")
     t = title.lower()
+    # годы гарантии не должны становиться годом модели
+    t = re.sub(r"(?:záruk\w*|zaruk\w*|(?<!\w)do)\s*(?:do\s*)?(?:\d{1,2}\s*[./-]\s*){0,2}20[2-9]\d\b", " ", t)
     def _strip_price(m):
         if not m.group(2) and m.group(1)[-3:] in ("128", "256", "512"):
             return m.group(0)
@@ -622,6 +686,18 @@ def extract_model_signature(title, desc=""):
     t = re.sub(r"\b(\d{1,2})pm\b", r"\1 pro max", t)
     t = re.sub(r"\b(\d{1,2})(pro|max|plus|mini|ultra|air|s)\b", r"\1 \2", t)
 
+    t = re.sub(r"\b((?:rtx|gtx|rx)\s*\d{3,4})\s*(ti|super|xtx|xt|gre)\b", r"\1 \2", t)
+
+    extra = _extra_device(t)
+    if extra:
+        device, model, mods = extra
+        if not model or _is_consumable_lot(title.lower()):
+            return None
+        sizes = [(int(n) * (1024 if u.startswith("t") else 1), "%s%s" % (n, "tb" if u.startswith("t") else "gb"))
+                 for n, u in STORAGE_RE.findall(t)]
+        storage = max(sizes)[1] if (sizes and device in ("asus", "lenovo")) else None
+        return {"device": device, "model": model, "mods": frozenset(mods), "storage": storage, "kit": None}
+
     device = None
     for pat, name in DEVICE_PATTERNS:
         if re.search(pat, t):
@@ -633,7 +709,7 @@ def extract_model_signature(title, desc=""):
     if device in ("playstation", "xbox", "nintendo switch"):
         if CONSOLE_ACCESSORY_RE.search(t) or CONSOLE_COMPAT_RE.search(title.lower()):
             return None
-    if device in ("rtx", "gtx", "radeon") and GPU_SYSTEM_RE.search(t):
+    if device in ("rtx", "gtx", "radeon") and (GPU_SYSTEM_RE.search(t) or GPU_ACCESSORY_RE.search(title.lower())):
         return None
 
     storage = None
@@ -673,6 +749,9 @@ def extract_model_signature(title, desc=""):
     if re.search(r"\b(?:rtx|gtx|rx)\s*\d{3,4}\b", t) and "podobn" in t:
         return None
 
+    if device in ("rtx", "gtx", "radeon"):
+        mods.discard("sapphire")  # бренд видеокарты, а не модификация (в отличие от Garmin)
+
     if device in ("macbook", "ipad", "mac mini", "imac"):
         cm = APPLE_CHIP_RE.search(t)
         if cm:
@@ -690,9 +769,9 @@ def extract_model_signature(title, desc=""):
             if cm.group(2):
                 model = "%s %s" % (model, cm.group(2).lower())
         else:
-            ym = re.search(r"\b(201[5-9]|202[0-6])\b", t)
-            if ym:
-                model = ym.group(1)
+            years = [y for y in re.findall(r"\b(201[5-9]|202[0-9])\b", t) if int(y) <= datetime.now().year]
+            if years:
+                model = years[0]
     elif device == "iphone":
         if re.search(r"\biphone\s*duo\b", t):
             model = "duo"
@@ -740,10 +819,10 @@ def extract_model_signature(title, desc=""):
             elif "se" in mods:
                 model = "se"
         if not model and device == "ipad":
-            m_y = re.search(r"\b(20(?:1\d|2[0-6]))\b", t)
+            years = [y for y in re.findall(r"\b(20[12]\d)\b", t) if int(y) <= datetime.now().year]
             m_a = re.search(r"\b(a1\d)\b", t)
-            if m_y:
-                model = m_y.group(1)
+            if years:
+                model = years[0]
             elif m_a:
                 model = m_a.group(1)
     elif device == "huawei watch":
@@ -838,7 +917,7 @@ def extract_model_signature(title, desc=""):
         if m2:
             model = re.sub(r"\s+", " ", m2.group(1)).strip()
     elif device in ("rtx", "gtx", "radeon"):
-        m2 = re.search(r"\b(?:rtx|gtx|radeon\s*rx?)\s*(\d{3,4})\b", t)
+        m2 = re.search(r"\b(?:rtx|gtx|radeon(?:\s*rx)?|rx)\s*(\d{3,4})\b", t)
         if m2:
             model = m2.group(1)
     elif device == "samsung":
@@ -2112,6 +2191,12 @@ def parse_detail_sbazar(html):
     return re.sub(r"\s+", " ", desc).strip()[:3000], city.strip()
 
 
+def _rotated_keywords():
+    """Случайная стартовая позиция, чтобы при лимите времени конец списка не голодал."""
+    i = random.randrange(len(SEARCH_KEYWORDS))
+    return SEARCH_KEYWORDS[i:] + SEARCH_KEYWORDS[:i]
+
+
 def run_cycle_sbazar(conn, prices_data, phone_state):
     """Sbazar через внутренний JSON REST API. 2 ошибки подряд — обход Sbazar прекращается."""
     SBAZAR_ERR[0] = 0
@@ -2126,7 +2211,7 @@ def run_cycle_sbazar(conn, prices_data, phone_state):
             "category_id": cid,
             "limit": SBAZAR_CATEGORY_LIMIT,
         }))
-    for kw in SEARCH_KEYWORDS:
+    for kw in _rotated_keywords():
         targets.append(("phrase=%s" % kw, {
             "phrase": kw,
             "limit": SBAZAR_SEARCH_LIMIT,
@@ -2262,6 +2347,9 @@ def hard_prefilter(ad, keyword=None):
 
     if BATTERY_ONLY_RE.search(title_l) and not BATTERY_BUNDLE_RE.search(title_l):
         return False, "отдельная батарея/аккумулятор в заголовке"
+
+    if _extra_device(re.sub(r"[^\w\s]+", " ", title_l)) and _is_consumable_lot(title_l):
+        return False, "расходник/аксессуар вместо устройства"
 
     m = _NON_DEVICE_RE.search(title_l)
     if m:
@@ -3154,7 +3242,7 @@ def run_cycle_bazos(conn, first_run, prices_data, phone_state):
     if DRY_RUN:
         return
 
-    for kw in SEARCH_KEYWORDS:
+    for kw in _rotated_keywords():
         try:
             check_time_budget("bazos_search")
         except TimeBudgetExceeded as e:
@@ -3249,7 +3337,7 @@ def run_cycle_aukro(conn, sb=None, prices_data=None, phone_state=None):
             if process_url(url, label, stream):
                 return
 
-    for kw in SEARCH_KEYWORDS:
+    for kw in _rotated_keywords():
         query = quote_plus(kw)
         base = AUKRO_SEARCH_URL.format(query=query)
         for stream, suffix in AUKRO_STREAMS:
@@ -3307,7 +3395,26 @@ def _run_dry_self_tests():
         ("MSI GeForce RTX 3080 10GB", 12000, "rtx|3080|rtx 3080", True),
         ("Zotac GTX 1070 8GB", 3000, "gtx|1070|gtx 1070", True),
     ]
+    sample_titles += [
+        ("Asus ROG Ally Z1 Extreme 512GB", 9500, "asus|rog ally|z1 extreme", True),
+        ("ASUS ROG Xbox Ally X 1TB", 17000, "asus|rog xbox ally x|", True),
+        ("Lenovo Legion Go S 512GB", 10000, "lenovo|legion go s|", True),
+        ("MSI RTX 3060Ti 8GB", 5000, "rtx|3060|rtx 3060,ti", True),
+        ("Sapphire RX 7900XTX 24GB", 17000, "radeon|7900|rx 7900,xtx", True),
+        ("Grafická karta do PC RTX 4070", 11000, "rtx|4070|rtx 4070", True),
+        ("Sony WH-1000XM4 s pouzdrem", 3000, "sony|wh-1000xm4|", True),
+        ("Sluchátka Sony XM5", 4500, "sony|wh-1000xm5|", True),
+        ("Sony WF-1000XM5", 3200, "sony|wf-1000xm5|", True),
+        ("Roborock S8 Pro Ultra", 12000, "roborock|s8 pro ultra|", True),
+        ("Dreame L10s Ultra + náhradní mopy", 7000, "dreame|l10s ultra|", True),
+        ("Robotický vysavač Roborock Q Revo s mopem", 8000, "roborock|qrevo|", True),
+        ("Náhradní kartáče a filtry pro Roborock S7", 1600, "", False),
+        ("Náušníky pro Sony WH-1000XM4", 1600, "", False),
+    ]
     for title in (
+        "Waterblock EKWB pro RTX 3080",
+        "PC Ryzen 7, RX 6800 XT",
+        "Lenovo Legion 5 RTX 4060",
         "Logitech G29 Driving Force+ped+páka(PS5,PS4,PS3,PC",
         "Volant Thrustmaster T150 pro PS5 PS4 PC",
         "Pedály Fanatec CSL (PS5, PC)",
@@ -3325,6 +3432,10 @@ def _run_dry_self_tests():
             key = signature_key(sig)
             assert key == expected_key, "signature mismatch for %s: got %s != %s" % (title, key, expected_key)
             _model_query(sig)
+    assert extract_model_signature("iPad Air záruka do 2028") is None, "год гарантии не модель"
+    assert extract_model_signature("iPad 2024, záruka do 05/2026")["model"] == "2024"
+    assert _model_query(extract_model_signature("Sony WH-1000XM4")) == "sony wh-1000xm4"
+    assert _model_query(extract_model_signature("Asus ROG Ally X 1TB"), broad=True) == "asus rog ally x"
     st = _build_stats_from_prices([6500, 7000, 7200, 7500, 249900], "ipad|2018|", {"device": "ipad", "model": "2018", "mods": frozenset(), "storage": "64gb"})
     assert st and st["max"] <= 120000 and st["median"] < 10000, "outlier filter failed: %s" % st
     log("  [DRY-RUN] самопроверка парсера моделей и предфильтра OK")
