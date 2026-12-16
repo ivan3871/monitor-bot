@@ -1,314 +1,240 @@
-[17:31:24 +0s] Старт (лимит 300 с). База: /home/runner/work/monitor-bot/monitor-bot/bazos_seen.db, статистика: /home/runner/work/monitor-bot/monitor-bot/bazos_prices.json
-[17:31:24 +0s] Модели Gemini (белый список ∩ доступные ключу): gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-3.1-flash-lite-preview, gemini-3-flash-preview, gemini-flash-latest
-[17:31:24 +0s] Статистика цен: 1871 ключей
-[17:31:24 +0s] Bazoš: https://mobil.bazos.cz/
-[17:31:28 +3s]   Bazoš [https://mobil.bazos.cz/]: 39 карточек с ценой
-[17:31:28 +3s]   новых: 0
-[17:31:28 +3s] Bazoš: https://pc.bazos.cz/
-[17:31:32 +7s]   Bazoš [https://pc.bazos.cz/]: 39 карточек с ценой
-[17:31:32 +7s]   новых: 0
-[17:31:32 +7s] Bazoš поиск: DJI
-[17:31:34 +10s]   Bazoš [DJI]: 10 карточек, новых: 0
-[17:31:34 +10s] Bazoš поиск: Avata
-[17:31:35 +11s]   Bazoš [Avata]: 10 карточек, новых: 0
-[17:31:35 +11s] Bazoš поиск: Mini 4
-[17:31:37 +13s]   Bazoš [Mini 4]: 10 карточек, новых: 0
-[17:31:37 +13s] Bazoš поиск: PlayStation 5
-[17:31:38 +14s]   Bazoš [PlayStation 5]: 10 карточек, новых: 0
-[17:31:38 +14s] Bazoš поиск: PS5
-[17:31:39 +15s]   Bazoš [PS5]: 10 карточек, новых: 0
-[17:31:39 +15s] Bazoš поиск: Xbox
-[17:31:40 +16s]   Bazoš [Xbox]: 10 карточек, новых: 0
-[17:31:40 +16s] Bazoš поиск: Meta Quest
-[17:31:42 +17s]   Bazoš [Meta Quest]: 10 карточек, новых: 1
-[17:31:42 +17s]   → лот: META QUEST 3 512 GB + PŘÍSLUŠENSTVÍ (14500 Kč)
-[17:31:43 +18s]   📈 Bazoš/Sbazar: meta quest|3| (22 лотов, медиана 13500 Kč)
-[17:31:49 +25s]   модель gemini-3.5-flash-lite: HTTP 503 — {
+[17:45:54 +0s] Старт (лимит 300 с). База: /home/runner/work/monitor-bot/monitor-bot/bazos_seen.db, статистика: /home/runner/work/monitor-bot/monitor-bot/bazos_prices.json
+[17:45:54 +0s] Модели Gemini (белый список ∩ доступные ключу): gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-3.1-flash-lite-preview, gemini-3-flash-preview, gemini-flash-latest
+[17:45:54 +0s] Статистика цен: 1906 ключей
+[17:45:54 +0s] Bazoš: https://mobil.bazos.cz/
+[17:45:59 +4s]   Bazoš [https://mobil.bazos.cz/]: 39 карточек с ценой
+[17:45:59 +4s]   новых: 0
+[17:45:59 +4s] Bazoš: https://pc.bazos.cz/
+[17:46:03 +9s]   Bazoš [https://pc.bazos.cz/]: 39 карточек с ценой
+[17:46:03 +9s]   новых: 0
+[17:46:03 +9s] Bazoš поиск: Xbox
+[17:46:06 +11s]   Bazoš [Xbox]: 10 карточек, новых: 0
+[17:46:06 +11s] Bazoš поиск: Meta Quest
+[17:46:08 +13s]   Bazoš [Meta Quest]: 10 карточек, новых: 0
+[17:46:08 +13s] Bazoš поиск: Oculus
+[17:46:10 +15s]   Bazoš [Oculus]: 10 карточек, новых: 0
+[17:46:10 +15s] Bazoš поиск: Apple Watch
+[17:46:10 +16s]   Bazoš [Apple Watch]: 10 карточек, новых: 0
+[17:46:10 +16s] Bazoš поиск: Huawei Watch
+[17:46:12 +17s]   Bazoš [Huawei Watch]: 10 карточек, новых: 0
+[17:46:12 +17s] Bazoš поиск: Huawei D2
+[17:46:13 +19s]   Bazoš [Huawei D2]: 5 карточек, новых: 0
+[17:46:13 +19s] Bazoš поиск: Huawei D3
+[17:46:15 +20s]   Bazoš [Huawei D3]: 1 карточек, новых: 0
+[17:46:15 +20s] Bazoš поиск: AirPods
+[17:46:17 +22s]   Bazoš [AirPods]: 10 карточек, новых: 0
+[17:46:17 +22s] Bazoš поиск: Garmin
+[17:46:18 +24s]   Bazoš [Garmin]: 10 карточек, новых: 0
+[17:46:18 +24s] Bazoš поиск: GoPro
+[17:46:20 +25s]   Bazoš [GoPro]: 10 карточек, новых: 0
+[17:46:20 +25s] Bazoš поиск: Insta360
+[17:46:21 +27s]   Bazoš [Insta360]: 10 карточек, новых: 0
+[17:46:21 +27s] Bazoš поиск: projektor
+[17:46:23 +28s]   Bazoš [projektor]: 10 карточек, новых: 0
+[17:46:23 +28s] Bazoš поиск: Steam Deck
+[17:46:25 +30s]   Bazoš [Steam Deck]: 10 карточек, новых: 0
+[17:46:25 +30s] Bazoš поиск: Nintendo Switch
+[17:46:26 +32s]   Bazoš [Nintendo Switch]: 10 карточек, новых: 0
+[17:46:26 +32s] Bazoš поиск: Dyson
+[17:46:28 +33s]   Bazoš [Dyson]: 10 карточек, новых: 0
+[17:46:28 +33s] Bazoš поиск: MacBook
+[17:46:30 +35s]   Bazoš [MacBook]: 10 карточек, новых: 0
+[17:46:30 +35s] Bazoš поиск: iPad
+[17:46:31 +37s]   Bazoš [iPad]: 10 карточек, новых: 0
+[17:46:31 +37s] Bazoš поиск: ROG Ally
+[17:46:33 +39s]   Bazoš [ROG Ally]: 10 карточек, новых: 0
+[17:46:33 +39s] Bazoš поиск: Legion Go
+[17:46:35 +41s]   Bazoš [Legion Go]: 10 карточек, новых: 0
+[17:46:35 +41s] Bazoš поиск: RTX
+[17:46:37 +42s]   Bazoš [RTX]: 10 карточек, новых: 0
+[17:46:37 +42s] Bazoš поиск: Radeon RX
+[17:46:39 +44s]   Bazoš [Radeon RX]: 10 карточек, новых: 0
+[17:46:39 +44s] Bazoš поиск: WH-1000XM
+[17:46:40 +46s]   Bazoš [WH-1000XM]: 10 карточек, новых: 0
+[17:46:40 +46s] Bazoš поиск: Roborock
+[17:46:42 +47s]   Bazoš [Roborock]: 10 карточек, новых: 0
+[17:46:42 +47s] Bazoš поиск: Dreame
+[17:46:44 +49s]   Bazoš [Dreame]: 10 карточек, новых: 0
+[17:46:44 +49s] Bazoš поиск: Ray-Ban Meta
+[17:46:45 +51s]   Bazoš [Ray-Ban Meta]: 10 карточек, новых: 0
+[17:46:45 +51s] Bazoš поиск: DJI
+[17:46:47 +52s]   Bazoš [DJI]: 10 карточек, новых: 0
+[17:46:47 +52s] Bazoš поиск: Avata
+[17:46:49 +54s]   Bazoš [Avata]: 10 карточек, новых: 0
+[17:46:49 +54s] Bazoš поиск: Mini 4
+[17:46:51 +56s]   Bazoš [Mini 4]: 10 карточек, новых: 0
+[17:46:51 +56s] Bazoš поиск: PlayStation 5
+[17:46:52 +57s]   Bazoš [PlayStation 5]: 10 карточек, новых: 1
+[17:46:52 +57s]   → лот: PlayStation 5 ( nový) (15400 Kč)
+[17:46:53 +59s]   📈 Bazoš/Sbazar: playstation|5| (36 лотов, медиана 19994 Kč)
+[17:46:54 +60s]   ответила модель: gemini-3.5-flash-lite (deal_score=9, should_notify=True)
+[17:46:54 +60s]   ⛔ цена 15400 > 72% скорректированного рынка (19994 Kč) — should_notify=false
+[17:46:54 +60s]   — пропускаю (цена 15400 > 72% рынка 19994 (скорректирован по медиане))
+[17:46:54 +60s] Bazoš поиск: PS5
+[17:46:56 +62s]   Bazoš [PS5]: 10 карточек, новых: 0
+[17:46:56 +62s] Sbazar API: category_id=94
+[17:46:57 +62s]   Sbazar API (category_id=94): 20 лотов в ответе, с ценой: 4, новых: 0
+[17:46:57 +62s] Sbazar API: category_id=30
+[17:46:57 +63s]   Sbazar API (category_id=30): 20 лотов в ответе, с ценой: 8, новых: 3
+[17:46:57 +63s]   ⊘ модель не распознана, пропускаю без загрузки страницы: ekvalizér Pioneer SG 300
+[17:46:57 +63s]   ⊘ модель не распознана, пропускаю без загрузки страницы: Ram Kingston FURY Beast Black 16GB DDR4 3200MHz
+[17:46:57 +63s]   ⊘ модель не распознана, пропускаю без загрузки страницы: Bezdrátová sluchátka Audeze Maxwell - Xbox
+[17:46:57 +63s] Sbazar API: phrase=PlayStation 5
+[17:46:58 +63s]   Sbazar API (phrase=PlayStation 5): 10 лотов в ответе, с ценой: 9, новых: 1
+[17:46:58 +63s]   → лот: Herní konzole Sony PlayStation 5 s mechanikou nový (21500 Kč)
+[17:47:01 +67s]   📈 Bazoš/Sbazar: playstation|5| (36 лотов, медиана 19994 Kč)
+[17:47:04 +69s]   ответила модель: gemini-3.5-flash-lite (deal_score=1, should_notify=False)
+[17:47:04 +69s]   ⛔ цена 21500 > 72% скорректированного рынка (19994 Kč) — should_notify=false
+[17:47:04 +69s]   — пропускаю (цена 21500 > 72% рынка 19994 (скорректирован по медиане))
+[17:47:04 +69s] Sbazar API: phrase=PS5
+[17:47:04 +69s]   Sbazar API (phrase=PS5): 10 лотов в ответе, с ценой: 4, новых: 0
+[17:47:04 +69s] Sbazar API: phrase=Xbox
+[17:47:04 +69s]   Sbazar API (phrase=Xbox): 10 лотов в ответе, с ценой: 6, новых: 0
+[17:47:04 +69s] Sbazar API: phrase=Meta Quest
+[17:47:04 +70s]   Sbazar API (phrase=Meta Quest): 10 лотов в ответе, с ценой: 8, новых: 0
+[17:47:04 +70s] Sbazar API: phrase=Oculus
+[17:47:05 +70s]   Sbazar API (phrase=Oculus): 6 лотов в ответе, с ценой: 4, новых: 0
+[17:47:05 +70s] Sbazar API: phrase=Apple Watch
+[17:47:05 +70s]   Sbazar API (phrase=Apple Watch): 10 лотов в ответе, с ценой: 5, новых: 0
+[17:47:05 +70s] Sbazar API: phrase=Huawei Watch
+[17:47:05 +70s]   Sbazar API (phrase=Huawei Watch): 10 лотов в ответе, с ценой: 4, новых: 0
+[17:47:05 +70s] Sbazar API: phrase=Huawei D2
+[17:47:05 +71s]   Sbazar API (phrase=Huawei D2): 1 лотов в ответе, с ценой: 0, новых: 0
+[17:47:05 +71s] Sbazar API: phrase=Huawei D3
+[17:47:05 +71s]   Sbazar API (phrase=Huawei D3): 0 лотов в ответе, с ценой: 0, новых: 0
+[17:47:05 +71s] Sbazar API: phrase=AirPods
+[17:47:06 +71s]   Sbazar API (phrase=AirPods): 10 лотов в ответе, с ценой: 6, новых: 0
+[17:47:06 +71s] Sbazar API: phrase=Garmin
+[17:47:06 +71s]   Sbazar API (phrase=Garmin): 10 лотов в ответе, с ценой: 8, новых: 1
+[17:47:06 +71s]   → лот: Garmin Fenix 8 Solar Sapphire Titanium 47mm (13500 Kč)
+[17:47:07 +72s]   📈 Bazoš/Sbazar: garmin|fenix 8|sapphire,solar (4 лотов, медиана 13800 Kč)
+[17:47:13 +78s]   ответила модель: gemini-3.5-flash-lite (deal_score=1, should_notify=False)
+[17:47:13 +78s]   ⛔ цена 13500 > 72% скорректированного рынка (13800 Kč) — should_notify=false
+[17:47:13 +78s]   — пропускаю (цена 13500 > 72% рынка 13800 (скорректирован по медиане))
+[17:47:13 +78s] Sbazar API: phrase=GoPro
+[17:47:13 +79s]   Sbazar API (phrase=GoPro): 10 лотов в ответе, с ценой: 7, новых: 0
+[17:47:13 +79s] Sbazar API: phrase=Insta360
+[17:47:13 +79s]   Sbazar API (phrase=Insta360): 7 лотов в ответе, с ценой: 6, новых: 0
+[17:47:13 +79s] Sbazar API: phrase=projektor
+[17:47:14 +79s]   Sbazar API (phrase=projektor): 10 лотов в ответе, с ценой: 4, новых: 0
+[17:47:14 +79s] Sbazar API: phrase=Steam Deck
+[17:47:14 +79s]   Sbazar API (phrase=Steam Deck): 10 лотов в ответе, с ценой: 10, новых: 0
+[17:47:14 +79s] Sbazar API: phrase=Nintendo Switch
+[17:47:14 +80s]   Sbazar API (phrase=Nintendo Switch): 10 лотов в ответе, с ценой: 8, новых: 0
+[17:47:14 +80s] Sbazar API: phrase=Dyson
+[17:47:14 +80s]   Sbazar API (phrase=Dyson): 10 лотов в ответе, с ценой: 9, новых: 0
+[17:47:14 +80s] Sbazar API: phrase=MacBook
+[17:47:15 +80s]   Sbazar API (phrase=MacBook): 10 лотов в ответе, с ценой: 6, новых: 0
+[17:47:15 +80s] Sbazar API: phrase=iPad
+[17:47:15 +80s]   Sbazar API (phrase=iPad): 10 лотов в ответе, с ценой: 6, новых: 0
+[17:47:15 +80s] Sbazar API: phrase=ROG Ally
+[17:47:15 +81s]   Sbazar API (phrase=ROG Ally): 9 лотов в ответе, с ценой: 5, новых: 3
+[17:47:15 +81s]   ⊘ модель не распознана, пропускаю без загрузки страницы: SSD 512GB M.2 2230
+[17:47:15 +81s]   × GTBOX eGPU Dock na grafickou kartu: аксессуар в заголовке «dock»
+[17:47:15 +81s]   ⊘ модель не распознана, пропускаю без загрузки страницы: Xbox Game Pass Ultimate na 12 měsíců
+[17:47:15 +81s] Sbazar API: phrase=Legion Go
+[17:47:15 +81s]   Sbazar API (phrase=Legion Go): 5 лотов в ответе, с ценой: 3, новых: 3
+[17:47:15 +81s]   → лот: Lenovo Legion Go Z1e 2tb + eGPU Radeon RX 6800 (19990 Kč)
+[17:47:16 +81s]   🌐 n < 3 — живой поиск цен: «lenovo legion go»
+[17:47:19 +84s]   🌐 live-статистика: 8 цен, медиана 11500 Kč
+[17:47:20 +85s]   ответила модель: gemini-3.5-flash-lite (deal_score=1, should_notify=False)
+[17:47:20 +85s]   ⚖ рынок от Gemini 15000 Kč выше медианы Bazoš (11500 Kč) более чем на 10% — ограничиваю до 12650 Kč
+[17:47:20 +85s]   ⛔ цена 19990 > 72% скорректированного рынка (12650 Kč) — should_notify=false
+[17:47:20 +85s]   — пропускаю (цена 19990 > 72% рынка 12650 (скорректирован по медиане))
+[17:47:20 +85s]   → лот: Herní konzole Lenovo Legion Go 8APU1 1 TB (13000 Kč)
+[17:47:21 +86s]   📈 Bazoš/Sbazar: lenovo|legion go| (8 лотов, медиана 11500 Kč)
+[17:47:24 +90s]   ответила модель: gemini-3.5-flash-lite (deal_score=6, should_notify=True)
+[17:47:24 +90s]   ⛔ цена 13000 > 72% скорректированного рынка (11500 Kč) — should_notify=false
+[17:47:24 +90s]   — пропускаю (цена 13000 > 72% рынка 11500 (скорректирован по медиане))
+[17:47:24 +90s]   ⊘ модель не распознана, пропускаю без загрузки страницы: Lenovo Legion 5P herní NTB
+[17:47:24 +90s] Sbazar API: phrase=RTX
+[17:47:24 +90s]   Sbazar API (phrase=RTX): 10 лотов в ответе, с ценой: 9, новых: 0
+[17:47:24 +90s] Sbazar API: phrase=Radeon RX
+[17:47:25 +90s]   Sbazar API (phrase=Radeon RX): 10 лотов в ответе, с ценой: 7, новых: 2
+[17:47:25 +90s]   → лот: AMD SAPPHIRE NITRO+ Radeon RX 590 8GD5 (2899 Kč)
+[17:47:26 +91s]   🌐 n < 3 — живой поиск цен: «radeon 590 rx»
+[17:47:28 +94s]   🌐 live-статистика: 3 цен, медиана 2899 Kč
+[17:47:29 +95s]   ответила модель: gemini-3.5-flash-lite (deal_score=3, should_notify=False)
+[17:47:29 +95s]   ⛔ цена 2899 > 72% скорректированного рынка (2899 Kč) — should_notify=false
+[17:47:29 +95s]   — пропускаю (цена 2899 > 72% рынка 2899 (скорректирован по медиане))
+[17:47:29 +95s]   → лот: SAPPHIRE PULSE AMD Radeon RX 6500 XT (1800 Kč)
+[17:47:33 +99s]   модель gemini-3.5-flash-lite: HTTP 503 — {
   "error": {
     "code": 503,
     "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try a
-[17:31:52 +27s]   ответила модель: gemini-3.1-flash-lite (deal_score=5, should_notify=False)
-[17:31:52 +27s]   ⛔ цена 14500 > 72% скорректированного рынка (13500 Kč) — should_notify=false
-[17:31:52 +27s]   — пропускаю (цена 14500 > 72% рынка 13500 (скорректирован по медиане))
-[17:31:52 +27s] Bazoš поиск: Oculus
-[17:31:52 +28s]   Bazoš [Oculus]: 10 карточек, новых: 0
-[17:31:52 +28s] Bazoš поиск: Apple Watch
-[17:31:53 +29s]   Bazoš [Apple Watch]: 10 карточек, новых: 0
-[17:31:53 +29s] Bazoš поиск: Huawei Watch
-[17:31:54 +30s]   Bazoš [Huawei Watch]: 10 карточек, новых: 0
-[17:31:54 +30s] Bazoš поиск: Huawei D2
-[17:31:56 +31s]   Bazoš [Huawei D2]: 5 карточек, новых: 0
-[17:31:56 +31s] Bazoš поиск: Huawei D3
-[17:31:56 +32s]   Bazoš [Huawei D3]: 1 карточек, новых: 0
-[17:31:56 +32s] Bazoš поиск: AirPods
-[17:31:57 +33s]   Bazoš [AirPods]: 10 карточек, новых: 0
-[17:31:57 +33s] Bazoš поиск: Garmin
-[17:31:57 +33s]   Bazoš [Garmin]: 10 карточек, новых: 0
-[17:31:57 +33s] Bazoš поиск: GoPro
-[17:31:58 +34s]   Bazoš [GoPro]: 10 карточек, новых: 0
-[17:31:58 +34s] Bazoš поиск: Insta360
-[17:32:00 +35s]   Bazoš [Insta360]: 10 карточек, новых: 1
-[17:32:00 +35s]   → лот: Insta 360 X2 5.7K (3200 Kč)
-[17:32:01 +36s]   🌐 n < 3 — живой поиск цен: «insta360 x2»
-[17:32:04 +40s]   🌐 живой поиск дал 1 подходящих цен — передаю в радар (n < 3)
-[17:32:05 +41s]   ответила модель: gemini-3.1-flash-lite (deal_score=3, should_notify=False)
-[17:32:05 +41s]   📡 радар (n < 3): цена 3200 Kč выше 65% ориентира аналогов (3200 Kč) — пропускаю
-[17:32:05 +41s]   — пропускаю (мало данных (n < 3) и цена недостаточно низкая относительно аналогов)
-[17:32:05 +41s] Bazoš поиск: projektor
-[17:32:06 +42s]   Bazoš [projektor]: 10 карточек, новых: 0
-[17:32:06 +42s] Bazoš поиск: Steam Deck
-[17:32:08 +44s]   Bazoš [Steam Deck]: 10 карточек, новых: 0
-[17:32:08 +44s] Bazoš поиск: Nintendo Switch
-[17:32:09 +45s]   Bazoš [Nintendo Switch]: 10 карточек, новых: 0
-[17:32:09 +45s] Bazoš поиск: Dyson
-[17:32:11 +47s]   Bazoš [Dyson]: 10 карточек, новых: 0
-[17:32:11 +47s] Bazoš поиск: MacBook
-[17:32:12 +48s]   Bazoš [MacBook]: 10 карточек, новых: 0
-[17:32:12 +48s] Bazoš поиск: iPad
-[17:32:13 +49s]   Bazoš [iPad]: 10 карточек, новых: 0
-[17:32:13 +49s] Bazoš поиск: ROG Ally
-[17:32:15 +51s]   Bazoš [ROG Ally]: 10 карточек, новых: 6
-[17:32:15 +51s]   → лот: Asus ROG Ally X (16000 Kč)
-[17:32:16 +52s]   🌐 n < 3 — живой поиск цен: «asus rog ally x»
-[17:32:19 +55s]   🌐 живой поиск дал 2 подходящих цен — передаю в радар (n < 3)
-[17:32:25 +61s]   ответила модель: gemini-3.5-flash-lite (deal_score=1, should_notify=False)
-[17:32:25 +61s]   📡 радар (n < 3): цена 16000 Kč выше 65% ориентира аналогов (15950 Kč) — пропускаю
-[17:32:25 +61s]   — пропускаю (мало данных (n < 3) и цена недостаточно низкая относительно аналогов)
-[17:32:25 +61s]   × Asus ROG Ally Z1 extreme, 80wh baterie.: отдельная батарея/аккумулятор в заголовке
-[17:32:25 +61s]   → лот: Zánovní Asus ROG ALLY X Z2 Extreme 2025 RC73XA (14000 Kč)
-[17:32:26 +61s]   🌐 n < 3 — живой поиск цен: «asus rog ally x z2 extreme»
-[17:32:29 +64s]   🌐 мало совпадений — запасной поиск по ядру: «asus rog ally x»
-[17:32:30 +66s]   🌐 радарная выборка по ядру: 6 цен, ориентир ~17000 Kč
-[17:32:36 +71s]   ответила модель: gemini-3.5-flash-lite (deal_score=5, should_notify=False)
-[17:32:36 +71s]   📡 радар (n < 3): цена 14000 Kč выше 65% ориентира аналогов (17000 Kč) — пропускаю
-[17:32:36 +71s]   — пропускаю (мало данных (n < 3) и цена недостаточно низкая относительно аналогов)
-[17:32:36 +71s]   → лот: ROG Ally X (15900 Kč)
-[17:32:36 +72s]   🌐 живой поиск дал 2 подходящих цен — передаю в радар (n < 3)
-[17:32:37 +73s]   ответила модель: gemini-3.5-flash-lite (deal_score=1, should_notify=False)
-[17:32:37 +73s]   📡 радар (n < 3): цена 15900 Kč выше 65% ориентира аналогов (15950 Kč) — пропускаю
-[17:32:37 +73s]   — пропускаю (мало данных (n < 3) и цена недостаточно низкая относительно аналогов)
-[17:32:37 +73s]   → лот: Asus Rog Xbox Ally X (20000 Kč)
-[17:32:38 +74s]   × жёсткий предфильтр: увод на email/мессенджер «whatsapp»
-[17:32:38 +74s]   → лот: ASUS ROG Xbox Ally X (15900 Kč)
-[17:32:38 +74s]   📈 Bazoš/Sbazar: asus|rog xbox ally x| (6 лотов, медиана 18750 Kč)
-[17:32:41 +77s]   ответила модель: gemini-3.5-flash-lite (deal_score=6, should_notify=True)
-[17:32:41 +77s]   ⛔ цена 15900 > 72% скорректированного рынка (18750 Kč) — should_notify=false
-[17:32:41 +77s]   — пропускаю (цена 15900 > 72% рынка 18750 (скорректирован по медиане))
-[17:32:41 +77s] Bazoš поиск: Legion Go
-[17:32:43 +79s]   Bazoš [Legion Go]: 10 карточек, новых: 4
-[17:32:43 +79s]   → лот: Lenovo Legion Go 2 (28000 Kč)
-[17:32:44 +80s]   🌐 n < 3 — живой поиск цен: «lenovo legion go 2»
-[17:32:46 +82s]   🌐 живой поиск дал 1 подходящих цен — передаю в радар (n < 3)
-[17:32:51 +87s]   ответила модель: gemini-3.5-flash-lite (deal_score=8, should_notify=True)
-[17:32:51 +87s]   📡 радар (n < 3): цена 28000 Kč выше 65% ориентира аналогов (28000 Kč) — пропускаю
-[17:32:51 +87s]   — пропускаю (мало данных (n < 3) и цена недостаточно низкая относительно аналогов)
-[17:32:51 +87s]   → лот: Lenovo legion go s (10000 Kč)
-[17:32:51 +87s]   🌐 n < 3 — живой поиск цен: «lenovo legion go s»
-[17:32:53 +89s]   🌐 live-статистика: 3 цен, медиана 10000 Kč
-[17:32:54 +89s]   модель gemini-3.5-flash-lite: HTTP 503 — {
-  "error": {
-    "code": 503,
-    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try a
-[17:33:09 +105s]   модель gemini-3.1-flash-lite: таймаут 12с
-[17:33:17 +113s]   ответила модель: gemini-3.1-flash-lite-preview (deal_score=3, should_notify=False)
-[17:33:17 +113s]   ⛔ цена 10000 > 72% скорректированного рынка (10500 Kč) — should_notify=false
-[17:33:17 +113s]   — пропускаю (цена 10000 > 72% рынка 10500 (скорректирован по медиане))
-[17:33:17 +113s]   ⊘ модель не распознана, пропускаю без загрузки страницы: Herní PC HP Omen s příslušenstvím
-[17:33:17 +113s]   → лот: Prodám - Lenovo Legion Go 2 (8ASP2) – Ryzen Z2 Extreme (26000 Kč)
-[17:33:18 +114s]   🌐 n < 3 — живой поиск цен: «lenovo legion go 2 z2 extreme»
-[17:33:21 +117s]   🌐 мало совпадений — запасной поиск по ядру: «lenovo legion go 2»
-[17:33:23 +119s]   🌐 радарная выборка по ядру: 4 цен, ориентир ~19990 Kč
-[17:33:28 +123s]   ответила модель: gemini-3.5-flash-lite (deal_score=7, should_notify=True)
-[17:33:28 +123s]   📡 радар (n < 3): цена 26000 Kč выше 65% ориентира аналогов (19990 Kč) — пропускаю
-[17:33:28 +123s]   — пропускаю (мало данных (n < 3) и цена недостаточно низкая относительно аналогов)
-[17:33:28 +123s] Bazoš поиск: RTX
-[17:33:28 +124s]   Bazoš [RTX]: 10 карточек, новых: 0
-[17:33:28 +124s] Bazoš поиск: Radeon RX
-[17:33:30 +125s]   Bazoš [Radeon RX]: 10 карточек, новых: 6
-[17:33:30 +125s]   ⊘ модель не распознана, пропускаю без загрузки страницы: Kompletní herní PC  Ryzen 9800x3d/RX 9070xt + Hern
-[17:33:30 +125s]   ⊘ модель не распознана, пропускаю без загрузки страницы: Nové Herní PC: I7-14700 /RX 9070 XT / 32GB DDR5 /Z
-[17:33:30 +125s]   ⊘ модель не распознана, пропускаю без загрузки страницы: PC i5, 16gb, rx5600xt,SSD,LCD 27"
-[17:33:30 +125s]   → лот: AMD Sapphire RX 7900 XTX Nitro plus Vapor-X 24GB OC (31400 Kč)
-[17:33:31 +126s]   🌐 n < 3 — живой поиск цен: «radeon 7900 plus rx xtx 24»
-[17:33:33 +129s]   🌐 мало совпадений — запасной поиск по ядру: «radeon 7900»
-[17:33:35 +131s]   🌐 радарная выборка по ядру: 10 цен, ориентир ~43999 Kč
-[17:33:40 +135s]   ответила модель: gemini-3.5-flash-lite (deal_score=9, should_notify=True)
-[17:33:40 +135s]   📡 радар (n < 3): цена 31400 Kč выше 65% ориентира аналогов (43999 Kč) — пропускаю
-[17:33:40 +135s]   — пропускаю (мало данных (n < 3) и цена недостаточно низкая относительно аналогов)
-[17:33:40 +135s]   → лот: AMD Radeon RX 7900 XT 20GB – Reference – výkon RTX 5070 (18000 Kč)
-[17:33:40 +136s]   🌐 n < 3 — живой поиск цен: «radeon 7900 rtx 5070 rx xt 20»
-[17:33:43 +138s]   🌐 живой поиск дал 1 подходящих цен — передаю в радар (n < 3)
-[17:33:44 +139s]   модель gemini-3.5-flash-lite: HTTP 503 — {
-  "error": {
-    "code": 503,
-    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try a
-[17:33:53 +149s]   ответила модель: gemini-3.1-flash-lite (deal_score=4, should_notify=False)
-[17:33:53 +149s]   📡 радар (n < 3): цена 18000 Kč выше 65% ориентира аналогов (18000 Kč) — пропускаю
-[17:33:53 +149s]   — пропускаю (мало данных (n < 3) и цена недостаточно низкая относительно аналогов)
-[17:33:53 +149s]   ⊘ модель не распознана, пропускаю без загрузки страницы: Výkonný herní AM5 PC – Ryzen 7 7800X3D / RX 7800 X
-[17:33:53 +149s] Bazoš поиск: WH-1000XM
-[17:33:54 +150s]   Bazoš [WH-1000XM]: 10 карточек, новых: 10
-[17:33:54 +150s]   → лот: Sony WH-1000XM5 (černá) – perfektní stav (3900 Kč)
-[17:33:55 +151s]   📈 Bazoš/Sbazar: sony|wh-1000xm5| (5 лотов, медиана 3999 Kč)
-[17:33:57 +153s]   ответила модель: gemini-3.1-flash-lite (deal_score=3, should_notify=False)
-[17:33:57 +153s]   ⛔ цена 3900 > 72% скорректированного рынка (4000 Kč) — should_notify=false
-[17:33:57 +153s]   — пропускаю (цена 3900 > 72% рынка 4000 (скорректирован по медиане))
-[17:33:57 +153s]   → лот: Sluchátka Sony WH-1000XM5 - v záruce (3999 Kč)
-[17:33:58 +154s]   📈 Bazoš/Sbazar: sony|wh-1000xm5| (5 лотов, медиана 3999 Kč)
-[17:34:11 +167s]   ответила модель: gemini-3.1-flash-lite (deal_score=1, should_notify=False)
-[17:34:11 +167s]   ⛔ цена 3999 > 72% скорректированного рынка (4000 Kč) — should_notify=false
-[17:34:11 +167s]   — пропускаю (цена 3999 > 72% рынка 4000 (скорректирован по медиане))
-[17:34:11 +167s]   → лот: Sony WH-1000XM5 – bezdrátová sluchátka, černá (4200 Kč)
-[17:34:12 +168s]   📈 Bazoš/Sbazar: sony|wh-1000xm5| (5 лотов, медиана 3999 Kč)
-[17:34:18 +174s]   модель gemini-3.5-flash-lite: HTTP 503 — {
-  "error": {
-    "code": 503,
-    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try a
-[17:34:20 +176s]   ответила модель: gemini-3.1-flash-lite (deal_score=3, should_notify=False)
-[17:34:20 +176s]   ⛔ цена 4200 > 72% скорректированного рынка (4000 Kč) — should_notify=false
-[17:34:20 +176s]   — пропускаю (цена 4200 > 72% рынка 4000 (скорректирован по медиане))
-[17:34:20 +176s]   → лот: Sony WH-1000XM6 – výborný stav, kompletní balení (6190 Kč)
-[17:34:21 +176s]   🌐 n < 3 — живой поиск цен: «sony wh-1000xm6»
-[17:34:22 +178s]   🌐 live-статистика: 11 цен, медиана 6300 Kč
-[17:34:24 +180s]   ответила модель: gemini-3.1-flash-lite (deal_score=3, should_notify=False)
-[17:34:24 +180s]   ⛔ цена 6190 > 72% скорректированного рынка (6300 Kč) — should_notify=false
-[17:34:24 +180s]   — пропускаю (цена 6190 > 72% рынка 6300 (скорректирован по медиане))
-[17:34:24 +180s]   ⊘ модель не распознана, пропускаю без загрузки страницы: Bowers&Wilkins PX7S3 - Záruka do 19.6.2027 - Alza
-[17:34:24 +180s]   → лот: Sluchátka Sony WH-1000XM5 (4000 Kč)
-[17:34:25 +181s]   📈 Bazoš/Sbazar: sony|wh-1000xm5| (5 лотов, медиана 3999 Kč)
-[17:34:29 +185s]   ответила модель: gemini-3.1-flash-lite (deal_score=2, should_notify=False)
-[17:34:29 +185s]   ⛔ цена 4000 > 72% скорректированного рынка (4000 Kč) — should_notify=false
-[17:34:29 +185s]   — пропускаю (цена 4000 > 72% рынка 4000 (скорректирован по медиане))
-[17:34:29 +185s]   → лот: Sony WH-1000XM5 v Záruce (5000 Kč)
-[17:34:30 +185s]   × жёсткий предфильтр: стоп-слово «náhradní díly»
-[17:34:30 +185s]   → лот: Sony WH-1000XM6 bezdrátová sluchátka černá (5500 Kč)
-[17:34:30 +186s]   📈 Bazoš/Sbazar: sony|wh-1000xm6| (11 лотов, медиана 6300 Kč)
-[17:34:32 +188s]   ответила модель: gemini-3.1-flash-lite (deal_score=6, should_notify=True)
-[17:34:32 +188s]   ⛔ цена 5500 > 72% скорректированного рынка (6300 Kč) — should_notify=false
-[17:34:32 +188s]   — пропускаю (цена 5500 > 72% рынка 6300 (скорректирован по медиане))
-[17:34:32 +188s]   → лот: Sluchátka Sony WH-1000XM3 (1990 Kč)
-[17:34:37 +193s]   ответила модель: gemini-3.1-flash-lite (deal_score=3, should_notify=False)
-[17:34:37 +193s]   📡 радар (n < 3): цена 1990 Kč выше 65% ориентира аналогов (1990 Kč) — пропускаю
-[17:34:37 +193s]   — пропускаю (мало данных (n < 3) и цена недостаточно низкая относительно аналогов)
-[17:34:37 +193s]   → лот: Logitech G213, G502 X, HyperX Cloud III, SONY WH-1000XM4 (6000 Kč)
-[17:34:38 +193s]   🌐 n < 3 — живой поиск цен: «sony wh-1000xm4»
-[17:34:39 +195s]   🌐 live-статистика: 21 цен, медиана 3000 Kč
-[17:34:41 +197s]   ответила модель: gemini-3.5-flash-lite (deal_score=8, should_notify=True)
-[17:34:41 +197s]   ⚖ рынок от Gemini 8500 Kč выше медианы Bazoš (3000 Kč) более чем на 10% — ограничиваю до 3300 Kč
-[17:34:41 +197s]   ⛔ цена 6000 > 72% скорректированного рынка (3300 Kč) — should_notify=false
-[17:34:41 +197s]   — пропускаю (цена 6000 > 72% рынка 3300 (скорректирован по медиане))
-[17:34:41 +197s] Bazoš поиск: Roborock
-[17:34:42 +198s]   Bazoš [Roborock]: 10 карточек, новых: 10
-[17:34:42 +198s]   × Roborock S8 MaxV Ultra + Mnoho příslušenství: расходник/аксессуар вместо устройства
-[17:34:42 +198s]   → лот: Robotický vysavač Roborock S8, mop na vytírání + záruka (4000 Kč)
-[17:34:43 +199s]   🌐 n < 3 — живой поиск цен: «roborock s8»
-[17:34:45 +201s]   🌐 live-статистика: 6 цен, медиана 4000 Kč
-[17:34:46 +202s]   ответила модель: gemini-3.5-flash-lite (deal_score=3, should_notify=False)
-[17:34:46 +202s]   ⛔ цена 4000 > 72% скорректированного рынка (4000 Kč) — should_notify=false
-[17:34:46 +202s]   — пропускаю (цена 4000 > 72% рынка 4000 (скорректирован по медиане))
-[17:34:46 +202s]   → лот: Roborock Saros 10R + stanice, záruka, komplet (12490 Kč)
-[17:34:47 +202s]   🌐 n < 3 — живой поиск цен: «roborock saros 10r»
-[17:34:48 +204s]   🌐 live-статистика: 6 цен, медиана 13250 Kč
-[17:34:51 +206s]   ответила модель: gemini-3.5-flash-lite (deal_score=5, should_notify=False)
-[17:34:51 +206s]   ⛔ цена 12490 > 72% скорректированного рынка (13250 Kč) — should_notify=false
-[17:34:51 +206s]   — пропускаю (цена 12490 > 72% рынка 13250 (скорректирован по медиане))
-[17:34:51 +206s]   → лот: Roborock Q5 PRO+ (3200 Kč)
-[17:34:51 +207s]   🌐 n < 3 — живой поиск цен: «roborock q5 pro»
-[17:34:53 +209s]   🌐 live-статистика: 4 цен, медиана 3200 Kč
-[17:35:00 +216s]   ответила модель: gemini-3.5-flash-lite (deal_score=6, should_notify=True)
-[17:35:00 +216s]   ⚖ рынок от Gemini 3700 Kč выше медианы Bazoš (3200 Kč) более чем на 10% — ограничиваю до 3520 Kč
-[17:35:00 +216s]   ⛔ цена 3200 > 72% скорректированного рынка (3520 Kč) — should_notify=false
-[17:35:00 +216s]   — пропускаю (цена 3200 > 72% рынка 3520 (скорректирован по медиане))
-[17:35:00 +216s]   ⊘ модель не распознана, пропускаю без загрузки страницы: Robotický vysavač
-[17:35:00 +216s]   → лот: Robotický vysavač Roborock S5 Max (1800 Kč)
-[17:35:07 +223s]   ответила модель: gemini-3.5-flash-lite (deal_score=8, should_notify=True)
-[17:35:07 +223s]   — пропускаю (выгода 1099 Kč < 1500 Kč)
-[17:35:07 +223s]   → лот: Roborock Saros 20 Černý - Nový (16500 Kč)
-[17:35:08 +224s]   🌐 n < 3 — живой поиск цен: «roborock saros 20»
-[17:35:10 +226s]   🌐 live-статистика: 4 цен, медиана 16500 Kč
-[17:35:11 +227s]   ответила модель: gemini-3.5-flash-lite (deal_score=1, should_notify=False)
-[17:35:11 +227s]   ⛔ цена 16500 > 72% скорректированного рынка (16500 Kč) — should_notify=false
-[17:35:11 +227s]   — пропускаю (цена 16500 > 72% рынка 16500 (скорректирован по медиане))
-[17:35:11 +227s]   → лот: Robotická sekačka Roborock RockMow Z115 (37990 Kč)
-[17:35:12 +228s]   🌐 n < 3 — живой поиск цен: «roborock z115»
-[17:35:15 +230s]   🌐 живой поиск дал 2 подходящих цен — передаю в радар (n < 3)
-[17:35:15 +231s]   ответила модель: gemini-3.5-flash-lite (deal_score=3, should_notify=False)
-[17:35:15 +231s]   📡 радар (n < 3): цена 37990 Kč выше 65% ориентира аналогов (36490 Kč) — пропускаю
-[17:35:15 +231s]   — пропускаю (мало данных (n < 3) и цена недостаточно низкая относительно аналогов)
-[17:35:15 +231s]   → лот: Robotický vysavač Roborock S5 Max Black (3999 Kč)
-[17:35:16 +232s]   🌐 n < 3 — живой поиск цен: «roborock s5 max»
-[17:35:18 +233s]   🌐 live-статистика: 8 цен, медиана 1750 Kč
-[17:35:26 +242s]   ответила модель: gemini-3.5-flash-lite (deal_score=1, should_notify=False)
-[17:35:26 +242s]   ⛔ цена 3999 > 72% скорректированного рынка (1750 Kč) — should_notify=false
-[17:35:26 +242s]   — пропускаю (цена 3999 > 72% рынка 1750 (скорректирован по медиане))
-[17:35:26 +242s]   → лот: Robotický vysavač Roborock S6 bílý (2500 Kč)
-[17:35:27 +243s]   🌐 n < 3 — живой поиск цен: «roborock s6»
-[17:35:28 +244s]   🌐 live-статистика: 9 цен, медиана 1790 Kč
-[17:35:30 +245s]   ответила модель: gemini-3.5-flash-lite (deal_score=4, should_notify=False)
-[17:35:30 +245s]   ⛔ цена 2500 > 72% скорректированного рынка (1790 Kč) — should_notify=false
-[17:35:30 +245s]   — пропускаю (цена 2500 > 72% рынка 1790 (скорректирован по медиане))
-[17:35:30 +245s] Bazoš поиск: Dreame
-[17:35:32 +247s]   Bazoš [Dreame]: 10 карточек, новых: 9
-[17:35:32 +247s]   → лот: Dreame Z30 Aquacycle Pro | nový, nerozbalený | 9500 Kč (9500 Kč)
-[17:35:32 +248s]   🌐 n < 3 — живой поиск цен: «dreame z30»
-[17:35:35 +251s]   🌐 живой поиск дал 2 подходящих цен — передаю в радар (n < 3)
-[17:35:37 +253s]   ответила модель: gemini-3.5-flash-lite (deal_score=6, should_notify=False)
-[17:35:37 +253s]   📡 радар (n < 3): цена 9500 Kč выше 65% ориентира аналогов (9250 Kč) — пропускаю
-[17:35:37 +253s]   — пропускаю (мало данных (n < 3) и цена недостаточно низкая относительно аналогов)
-[17:35:37 +253s]   ⊘ модель не распознана, пропускаю без загрузки страницы: Dreame Matrix 10 ultra
-[17:35:37 +253s]   ⊘ модель не распознана, пропускаю без загрузки страницы: Dreame A2-1200, robotická sekačka s garáží
-[17:35:37 +253s]   → лот: ‼️ Dreame L40 Ultra AE - JEN VYZKOUŠENÝ, JAKO NOVÝ (4800 Kč)
-[17:35:38 +254s]   🌐 n < 3 — живой поиск цен: «dreame l40 ultra»
-[17:35:40 +256s]   🌐 live-статистика: 7 цен, медиана 7000 Kč
-[17:35:41 +257s]   ответила модель: gemini-3.5-flash-lite (deal_score=8, should_notify=True)
-[17:35:41 +257s]   — пропускаю (deal_score=8 < 9)
-[17:35:41 +257s]   × Robotická sekačka Dreame A1 PRO 2000 – MLLA7210: стоп-слово «náhradní díly»
-[17:35:41 +257s]   → лот: Dreame X60 Pro Ultra Complete, robot (11000 Kč)
-[17:35:42 +257s]   × жёсткий предфильтр: увод на email/мессенджер «whatsapp»
-[17:35:42 +257s]   ⊘ модель не распознана, пропускаю без загрузки страницы: Dreame Matrix 10 Ultra, robotický vysavač
-[17:35:42 +257s]   × Robotický vysavač Dreame L40 Ultra AE se stanicí: увод на email/мессенджер «whatsapp»
-[17:35:42 +257s]   × Tyčový podlahový vysavač Dreame H15 Pro: увод на email/мессенджер «whatsapp»
-[17:35:42 +257s] Bazoš поиск: Ray-Ban Meta
-[17:35:43 +259s]   Bazoš [Ray-Ban Meta]: 10 карточек, новых: 0
-[17:35:43 +259s] Sbazar API: category_id=94
-[17:35:43 +259s]   Sbazar API (category_id=94): 20 лотов в ответе, с ценой: 10, новых: 5
-[17:35:43 +259s]   → лот: iPhone Duo 512gb bílý nový nerozbalený odpočet (63999 Kč)
-[17:35:46 +262s]   📈 Bazoš/Sbazar: iphone|duo| (29 лотов, медиана 57999 Kč)
-[17:35:48 +263s]   ответила модель: gemini-3.5-flash-lite (deal_score=1, should_notify=False)
-[17:35:48 +263s]   ⛔ цена 63999 > 72% скорректированного рынка (57999 Kč) — should_notify=false
-[17:35:48 +263s]   — пропускаю (цена 63999 > 72% рынка 57999 (скорректирован по медиане))
-[17:35:48 +263s]   → лот: iPhone Duo 256GB bílý nový nerozbalený odpočet (57999 Kč)
-[17:35:49 +265s]   📈 Bazoš/Sbazar: iphone|duo| (29 лотов, медиана 57999 Kč)
-[17:35:59 +274s]   ответила модель: gemini-3.5-flash-lite (deal_score=1, should_notify=False)
-[17:35:59 +274s]   ⛔ цена 57999 > 72% скорректированного рынка (58000 Kč) — should_notify=false
-[17:35:59 +274s]   — пропускаю (цена 57999 > 72% рынка 58000 (скорректирован по медиане))
-[17:35:59 +274s]   → лот: iPhone Duo 256GB modrý nový nerozbalený odpočet (57999 Kč)
-[17:36:00 +275s]   📈 Bazoš/Sbazar: iphone|duo| (29 лотов, медиана 57999 Kč)
-[17:36:01 +276s]   ответила модель: gemini-3.5-flash-lite (deal_score=1, should_notify=False)
-[17:36:01 +276s]   ⛔ цена 57999 > 72% скорректированного рынка (58000 Kč) — should_notify=false
-[17:36:01 +276s]   — пропускаю (цена 57999 > 72% рынка 58000 (скорректирован по медиане))
-[17:36:01 +276s]   → лот: Prodam Apple iPhone 11 64g purple (3299 Kč)
-[17:36:02 +277s]   📈 Bazoš/Sbazar: iphone|11| (36 лотов, медиана 2994 Kč)
-[17:36:05 +281s]   ответила модель: gemini-3.5-flash-lite (deal_score=3, should_notify=False)
-[17:36:05 +281s]   ⛔ цена 3299 > 72% скорректированного рынка (3000 Kč) — should_notify=false
-[17:36:05 +281s]   — пропускаю (цена 3299 > 72% рынка 3000 (скорректирован по медиане))
-[17:36:05 +281s]   → лот: Prodam novy Apple iphone 17 256gb white (22999 Kč)
-[17:36:06 +281s]   📈 Bazoš/Sbazar: iphone|17| (21 лотов, медиана 19490 Kč)
-[17:36:15 +290s]   ответила модель: gemini-3.5-flash-lite (deal_score=4, should_notify=False)
-[17:36:15 +290s]   ⛔ цена 22999 > 72% скорректированного рынка (19490 Kč) — should_notify=false
-[17:36:15 +290s]   — пропускаю (цена 22999 > 72% рынка 19490 (скорректирован по медиане))
-[17:36:15 +291s] Sbazar API: category_id=30
-[17:36:15 +291s]   Sbazar API (category_id=30): 20 лотов в ответе, с ценой: 15, новых: 6
-[17:36:15 +291s]   ⊘ модель не распознана, пропускаю без загрузки страницы: Sony Vaio SVS13AB1HM
-[17:36:15 +291s]   → лот: Nikon D3200 + Nikkor AF-S 18-55mm VR II (4390 Kč)
-[17:36:16 +292s]   📈 Bazoš/Sbazar: nikon|18| (28 лотов, медиана 6695 Kč)
-[17:36:23 +298s]   ответила модель: gemini-3.5-flash-lite (deal_score=6, should_notify=False)
-[17:36:23 +298s]   — пропускаю (is_target_item=false)
-[17:36:23 +298s]   → лот: Sony PlayStation 5 Digital nový nerozbalený záruka (19999 Kč)
-[17:36:23 +299s]   📈 Bazoš/Sbazar: playstation|5|digital (25 лотов, медиана 19999 Kč)
-[17:36:24 +300s]   ответила модель: gemini-3.5-flash-lite (deal_score=1, should_notify=False)
-[17:36:24 +300s]   ⛔ цена 19999 > 72% скорректированного рынка (19999 Kč) — should_notify=false
-[17:36:24 +300s]   — пропускаю (цена 19999 > 72% рынка 19999 (скорректирован по медиане))
-[17:36:24 +300s] ⏱ время прогона исчерпано (handle_ads) — прекращаю обработку пачки
-[17:36:24 +300s] ⏱ время прогона исчерпано (sbazar) — Sbazar прекращён
-[17:36:25 +300s] Проход завершён за 300 с. Ключей статистики: 1906
+[17:47:38 +104s]   ответила модель: gemini-3.1-flash-lite (deal_score=7, should_notify=True)
+[17:47:38 +104s]   📡 радар (n < 3): цена 1800 Kč выше 65% ориентира аналогов (1800 Kč) — пропускаю
+[17:47:38 +104s]   — пропускаю (мало данных (n < 3) и цена недостаточно низкая относительно аналогов)
+[17:47:38 +104s] Sbazar API: phrase=WH-1000XM
+[17:47:38 +104s]   Sbazar API (phrase=WH-1000XM): 0 лотов в ответе, с ценой: 0, новых: 0
+[17:47:38 +104s] Sbazar API: phrase=Roborock
+[17:47:39 +104s]   Sbazar API (phrase=Roborock): 10 лотов в ответе, с ценой: 6, новых: 6
+[17:47:39 +104s]   → лот: Robotický vysavač Roborock S8 (2990 Kč)
+[17:47:39 +105s]   📈 Bazoš/Sbazar: roborock|s8| (6 лотов, медиана 4000 Kč)
+[17:47:53 +118s]   модель gemini-3.1-flash-lite: таймаут 12с
+[17:47:55 +120s]   ответила модель: gemini-3.1-flash-lite-preview (deal_score=6, should_notify=False)
+[17:47:55 +120s]   ⛔ цена 2990 > 72% скорректированного рынка (4000 Kč) — should_notify=false
+[17:47:55 +120s]   — пропускаю (цена 2990 > 72% рынка 4000 (скорректирован по медиане))
+[17:47:55 +120s]   → лот: Robotický vysavač Roborock S8, mop + záruka (4000 Kč)
+[17:47:56 +121s]   📈 Bazoš/Sbazar: roborock|s8| (6 лотов, медиана 4000 Kč)
+[17:47:58 +124s]   ответила модель: gemini-3.5-flash-lite (deal_score=1, should_notify=False)
+[17:47:58 +124s]   ⛔ цена 4000 > 72% скорректированного рынка (4000 Kč) — should_notify=false
+[17:47:58 +124s]   — пропускаю (цена 4000 > 72% рынка 4000 (скорректирован по медиане))
+[17:47:58 +124s]   → лот: Roborock Saros 10R + stanice, záruka, komplet (12490 Kč)
+[17:47:59 +124s]   📈 Bazoš/Sbazar: roborock|saros 10r| (6 лотов, медиана 13250 Kč)
+[17:48:03 +128s]   ответила модель: gemini-3.5-flash-lite (deal_score=3, should_notify=False)
+[17:48:03 +128s]   ⛔ цена 12490 > 72% скорректированного рынка (13250 Kč) — should_notify=false
+[17:48:03 +128s]   — пропускаю (цена 12490 > 72% рынка 13250 (скорректирован по медиане))
+[17:48:03 +128s]   → лот: Roborock Q8 Max+ (3400 Kč)
+[17:48:04 +129s]   🌐 n < 3 — живой поиск цен: «roborock q8 max»
+[17:48:07 +132s]   🌐 live-статистика: 10 цен, медиана 5000 Kč
+[17:48:14 +139s]   ответила модель: gemini-3.5-flash-lite (deal_score=8, should_notify=True)
+[17:48:14 +139s]   — пропускаю (deal_score=8 < 9)
+[17:48:14 +139s]   → лот: Roborock Saros 20 Černý (16500 Kč)
+[17:48:14 +140s]   📈 Bazoš/Sbazar: roborock|saros 20| (4 лотов, медиана 16500 Kč)
+[17:48:15 +141s]   ответила модель: gemini-3.5-flash-lite (deal_score=4, should_notify=False)
+[17:48:15 +141s]   ⚖ рынок от Gemini 19500 Kč выше медианы Bazoš (16500 Kč) более чем на 10% — ограничиваю до 18150 Kč
+[17:48:15 +141s]   ⛔ цена 16500 > 72% скорректированного рынка (18150 Kč) — should_notify=false
+[17:48:15 +141s]   — пропускаю (цена 16500 > 72% рынка 18150 (скорректирован по медиане))
+[17:48:15 +141s]   → лот: Vysavač roborock Q10 series (4500 Kč)
+[17:48:16 +142s]   🌐 n < 3 — живой поиск цен: «roborock q10»
+[17:48:19 +144s]   🌐 живой поиск дал 2 подходящих цен — передаю в радар (n < 3)
+[17:48:20 +145s]   ответила модель: gemini-3.5-flash-lite (deal_score=4, should_notify=False)
+[17:48:20 +145s]   📡 радар (n < 3): цена 4500 Kč выше 65% ориентира аналогов (3999 Kč) — пропускаю
+[17:48:20 +145s]   — пропускаю (мало данных (n < 3) и цена недостаточно низкая относительно аналогов)
+[17:48:20 +145s] Sbazar API: phrase=Dreame
+[17:48:20 +145s]   Sbazar API (phrase=Dreame): 10 лотов в ответе, с ценой: 9, новых: 7
+[17:48:20 +145s]   → лот: Dreame H12 PRO Ultra (4500 Kč)
+[17:48:21 +146s]   🌐 n < 3 — живой поиск цен: «dreame h12 pro ultra»
+[17:48:23 +149s]   🌐 живой поиск дал 1 подходящих цен — передаю в радар (n < 3)
+[17:48:24 +150s]   ответила модель: gemini-3.5-flash-lite (deal_score=5, should_notify=False)
+[17:48:24 +150s]   📡 радар (n < 3): цена 4500 Kč выше 65% ориентира аналогов (4500 Kč) — пропускаю
+[17:48:24 +150s]   — пропускаю (мало данных (n < 3) и цена недостаточно низкая относительно аналогов)
+[17:48:24 +150s]   → лот: Tyčový podlahový vysavač Dreame H15 Pro (3200 Kč)
+[17:48:25 +151s]   🌐 n < 3 — живой поиск цен: «dreame h15 pro»
+[17:48:28 +153s]   🌐 live-статистика: 6 цен, медиана 6152 Kč
+[17:48:29 +155s]   ответила модель: gemini-3.5-flash-lite (deal_score=9, should_notify=False)
+[17:48:29 +155s]   — пропускаю (is_liquid=false)
+[17:48:29 +155s]   → лот: Robotický vysavač Dreame L40 Ultra AE se stanicí (7500 Kč)
+[17:48:30 +156s]   📈 Bazoš/Sbazar: dreame|l40 ultra| (7 лотов, медиана 7000 Kč)
+[17:48:33 +159s]   ответила модель: gemini-3.5-flash-lite (deal_score=5, should_notify=False)
+[17:48:33 +159s]   ⛔ цена 7500 > 72% скорректированного рынка (7000 Kč) — should_notify=false
+[17:48:33 +159s]   — пропускаю (цена 7500 > 72% рынка 7000 (скорректирован по медиане))
+[17:48:33 +159s]   → лот: Dreame L10s Ultra (4500 Kč)
+[17:48:34 +160s]   🌐 n < 3 — живой поиск цен: «dreame l10s ultra»
+[17:48:37 +163s]   🌐 live-статистика: 4 цен, медиана 4000 Kč
+[17:48:38 +163s]   ответила модель: gemini-3.5-flash-lite (deal_score=3, should_notify=False)
+[17:48:38 +163s]   ⛔ цена 4500 > 72% скорректированного рынка (4000 Kč) — should_notify=false
+[17:48:38 +163s]   — пропускаю (цена 4500 > 72% рынка 4000 (скорректирован по медиане))
+[17:48:38 +163s]   ⊘ модель не распознана, пропускаю без загрузки страницы: DREAME A1 Pro 800 - bezdrátová robotická sekačka
+[17:48:38 +163s]   ⊘ модель не распознана, пропускаю без загрузки страницы: Nový IPL epilátor Dreame Nova IPL Home Use Hair
+[17:48:38 +163s]   ⊘ модель не распознана, пропускаю без загрузки страницы: Robotický vysavač Dreame Matrix10 Ultra
+[17:48:38 +163s] Sbazar API: phrase=Ray-Ban Meta
+[17:48:38 +164s]   Sbazar API (phrase=Ray-Ban Meta): 3 лотов в ответе, с ценой: 3, новых: 0
+[17:48:38 +164s] Sbazar API: phrase=DJI
+[17:48:38 +164s]   Sbazar API (phrase=DJI): 10 лотов в ответе, с ценой: 8, новых: 0
+[17:48:38 +164s] Sbazar API: phrase=Avata
+[17:48:39 +164s]   Sbazar API (phrase=Avata): 9 лотов в ответе, с ценой: 4, новых: 0
+[17:48:39 +164s] Sbazar API: phrase=Mini 4
+[17:48:39 +164s]   Sbazar API (phrase=Mini 4): 10 лотов в ответе, с ценой: 4, новых: 0
+[17:48:39 +164s] Проход завершён за 164 с. Ключей статистики: 1917
