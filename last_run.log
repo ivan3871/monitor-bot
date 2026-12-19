@@ -1,149 +1,160 @@
-[11:31:13 +0s] Старт (лимит 300 с). База: /home/runner/work/monitor-bot/monitor-bot/bazos_seen.db, статистика: /home/runner/work/monitor-bot/monitor-bot/bazos_prices.json
-[11:31:13 +0s] Модели Gemini (белый список ∩ доступные ключу): gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-3.1-flash-lite-preview, gemini-3-flash-preview, gemini-flash-latest
-[11:31:13 +0s] Статистика цен: 2029 ключей
-[11:31:13 +0s] Bazoš: https://mobil.bazos.cz/
-[11:31:17 +3s]   Bazoš [https://mobil.bazos.cz/]: 39 карточек с ценой
-[11:31:17 +3s]   новых: 0
-[11:31:17 +3s] Bazoš: https://pc.bazos.cz/
-[11:31:21 +8s]   Bazoš [https://pc.bazos.cz/]: 37 карточек с ценой
-[11:31:21 +8s]   новых: 1
-[11:31:21 +8s]   → лот: Nový Apple MacBook Air 13" M5 CZ 2026 Záruka 12/2028 (28900 Kč)
-[11:31:22 +9s]   📈 Bazoš/Sbazar: macbook|m5|air,m5 (6 лотов, медиана 27950 Kč)
-[11:31:23 +10s]   ответила модель: gemini-3.5-flash-lite (deal_score=4, should_notify=False)
-[11:31:23 +10s]   ⛔ цена 28900 > 72% скорректированного рынка (27950 Kč) — should_notify=false
-[11:31:23 +10s]   — пропускаю (цена 28900 > 72% рынка 27950 (скорректирован по медиане))
-[11:31:23 +10s] Bazoš поиск: Oculus
-[11:31:25 +11s]   Bazoš [Oculus]: 10 карточек, новых: 0
-[11:31:25 +11s] Bazoš поиск: Apple Watch
-[11:31:26 +13s]   Bazoš [Apple Watch]: 10 карточек, новых: 0
-[11:31:26 +13s] Bazoš поиск: Huawei Watch
-[11:31:28 +14s]   Bazoš [Huawei Watch]: 10 карточек, новых: 0
-[11:31:28 +14s] Bazoš поиск: Huawei D2
-[11:31:30 +16s]   Bazoš [Huawei D2]: 5 карточек, новых: 0
-[11:31:30 +16s] Bazoš поиск: Huawei D3
-[11:31:31 +17s]   Bazoš [Huawei D3]: 1 карточек, новых: 0
-[11:31:31 +17s] Bazoš поиск: AirPods
-[11:31:33 +19s]   Bazoš [AirPods]: 10 карточек, новых: 0
-[11:31:33 +19s] Bazoš поиск: Garmin
-[11:31:33 +20s]   Bazoš [Garmin]: 10 карточек, новых: 1
-[11:31:33 +20s]   → лот: Garmin MARQ Adventurer 2 luxusní titanové hodinky (19000 Kč)
-[11:31:35 +21s]   📈 Bazoš/Sbazar: garmin|marq| (8 лотов, медиана 19500 Kč)
-[11:31:35 +22s]   ответила модель: gemini-3.5-flash-lite (deal_score=5, should_notify=False)
-[11:31:35 +22s]   ⛔ цена 19000 > 72% скорректированного рынка (19500 Kč) — should_notify=false
-[11:31:35 +22s]   — пропускаю (цена 19000 > 72% рынка 19500 (скорректирован по медиане))
-[11:31:35 +22s] Bazoš поиск: GoPro
-[11:31:37 +23s]   Bazoš [GoPro]: 10 карточек, новых: 1
-[11:31:37 +23s]   ⊘ модель не распознана, пропускаю без загрузки страницы: BbTalkin vysílačka (intercom, interkom) - komuniká
-[11:31:37 +23s] Bazoš поиск: Insta360
-[11:31:38 +25s]   Bazoš [Insta360]: 10 карточек, новых: 0
-[11:31:38 +25s] Bazoš поиск: projektor
-[11:31:40 +26s]   Bazoš [projektor]: 10 карточек, новых: 0
-[11:31:40 +26s] Bazoš поиск: Steam Deck
-[11:31:40 +27s]   Bazoš [Steam Deck]: 10 карточек, новых: 0
-[11:31:40 +27s] Bazoš поиск: Nintendo Switch
-[11:31:41 +28s]   Bazoš [Nintendo Switch]: 10 карточек, новых: 0
-[11:31:41 +28s] Bazoš поиск: Dyson
-[11:31:43 +30s]   Bazoš [Dyson]: 10 карточек, новых: 0
-[11:31:43 +30s] Bazoš поиск: MacBook
-[11:31:44 +30s]   Bazoš [MacBook]: 10 карточек, новых: 0
-[11:31:44 +30s] Bazoš поиск: iPad
-[11:31:45 +31s]   Bazoš [iPad]: 10 карточек, новых: 0
-[11:31:45 +31s] Bazoš поиск: ROG Ally
-[11:31:47 +33s]   Bazoš [ROG Ally]: 10 карточек, новых: 0
-[11:31:47 +33s] Bazoš поиск: Legion Go
-[11:31:48 +35s]   Bazoš [Legion Go]: 10 карточек, новых: 0
-[11:31:48 +35s] Bazoš поиск: RTX
-[11:31:50 +37s]   Bazoš [RTX]: 10 карточек, новых: 0
-[11:31:50 +37s] Bazoš поиск: Radeon RX
-[11:31:52 +38s]   Bazoš [Radeon RX]: 10 карточек, новых: 0
-[11:31:52 +38s] Bazoš поиск: WH-1000XM
-[11:31:53 +40s]   Bazoš [WH-1000XM]: 10 карточек, новых: 0
-[11:31:53 +40s] Bazoš поиск: Roborock
-[11:31:55 +41s]   Bazoš [Roborock]: 10 карточек, новых: 0
-[11:31:55 +41s] Bazoš поиск: Dreame
-[11:31:57 +43s]   Bazoš [Dreame]: 10 карточек, новых: 0
-[11:31:57 +43s] Bazoš поиск: Ray-Ban Meta
-[11:31:58 +45s]   Bazoš [Ray-Ban Meta]: 10 карточек, новых: 0
-[11:31:58 +45s] Bazoš поиск: DJI
-[11:32:00 +46s]   Bazoš [DJI]: 10 карточек, новых: 0
-[11:32:00 +46s] Bazoš поиск: Avata
-[11:32:02 +48s]   Bazoš [Avata]: 10 карточек, новых: 0
-[11:32:02 +48s] Bazoš поиск: Mini 4
-[11:32:03 +50s]   Bazoš [Mini 4]: 10 карточек, новых: 0
-[11:32:03 +50s] Bazoš поиск: PlayStation 5
-[11:32:04 +51s]   Bazoš [PlayStation 5]: 10 карточек, новых: 0
-[11:32:04 +51s] Bazoš поиск: PS5
-[11:32:05 +51s]   Bazoš [PS5]: 10 карточек, новых: 0
-[11:32:05 +51s] Bazoš поиск: Xbox
-[11:32:07 +53s]   Bazoš [Xbox]: 10 карточек, новых: 0
-[11:32:07 +53s] Bazoš поиск: Meta Quest
-[11:32:09 +55s]   Bazoš [Meta Quest]: 10 карточек, новых: 0
-[11:32:09 +55s] Sbazar API: category_id=94
-[11:32:10 +56s]   Sbazar API (category_id=94): 20 лотов в ответе, с ценой: 11, новых: 1
-[11:32:10 +56s]   × IPhone Air 92% baterie + kryt: аксессуар в заголовке «kryt»
-[11:32:10 +56s] Sbazar API: category_id=30
-[11:32:10 +56s]   Sbazar API (category_id=30): 20 лотов в ответе, с ценой: 10, новых: 3
-[11:32:10 +56s]   × Playstation 4, dva ovladače, 6 her: аксессуар в заголовке «ovladač»
-[11:32:10 +56s]   ⊘ модель не распознана, пропускаю без загрузки страницы: Herní PC Ryzen 5 5600 + RX 6600 8GB
-[11:32:10 +56s]   ⊘ модель не распознана, пропускаю без загрузки страницы: SATELITNÍ PŘIJÍMAČ TOPFIELD
-[11:32:10 +56s] Sbazar API: phrase=Apple Watch
-[11:32:10 +57s]   Sbazar API (phrase=Apple Watch): 10 лотов в ответе, с ценой: 10, новых: 0
-[11:32:10 +57s] Sbazar API: phrase=Huawei Watch
-[11:32:10 +57s]   Sbazar API (phrase=Huawei Watch): 10 лотов в ответе, с ценой: 5, новых: 0
-[11:32:10 +57s] Sbazar API: phrase=Huawei D2
-[11:32:11 +57s]   Sbazar API (phrase=Huawei D2): 1 лотов в ответе, с ценой: 0, новых: 0
-[11:32:11 +57s] Sbazar API: phrase=Huawei D3
-[11:32:11 +57s]   Sbazar API (phrase=Huawei D3): 0 лотов в ответе, с ценой: 0, новых: 0
-[11:32:11 +57s] Sbazar API: phrase=AirPods
-[11:32:11 +57s]   Sbazar API (phrase=AirPods): 10 лотов в ответе, с ценой: 5, новых: 0
-[11:32:11 +57s] Sbazar API: phrase=Garmin
-[11:32:11 +58s]   Sbazar API (phrase=Garmin): 10 лотов в ответе, с ценой: 7, новых: 0
-[11:32:11 +58s] Sbazar API: phrase=GoPro
-[11:32:12 +58s]   Sbazar API (phrase=GoPro): 10 лотов в ответе, с ценой: 5, новых: 0
-[11:32:12 +58s] Sbazar API: phrase=Insta360
-[11:32:12 +58s]   Sbazar API (phrase=Insta360): 7 лотов в ответе, с ценой: 6, новых: 0
-[11:32:12 +58s] Sbazar API: phrase=projektor
-[11:32:12 +58s]   Sbazar API (phrase=projektor): 10 лотов в ответе, с ценой: 4, новых: 0
-[11:32:12 +58s] Sbazar API: phrase=Steam Deck
-[11:32:12 +59s]   Sbazar API (phrase=Steam Deck): 10 лотов в ответе, с ценой: 10, новых: 0
-[11:32:12 +59s] Sbazar API: phrase=Nintendo Switch
-[11:32:12 +59s]   Sbazar API (phrase=Nintendo Switch): 10 лотов в ответе, с ценой: 7, новых: 0
-[11:32:12 +59s] Sbazar API: phrase=Dyson
-[11:32:13 +59s]   Sbazar API (phrase=Dyson): 10 лотов в ответе, с ценой: 9, новых: 0
-[11:32:13 +59s] Sbazar API: phrase=MacBook
-[11:32:13 +59s]   Sbazar API (phrase=MacBook): 10 лотов в ответе, с ценой: 10, новых: 0
-[11:32:13 +59s] Sbazar API: phrase=iPad
-[11:32:13 +60s]   Sbazar API (phrase=iPad): 10 лотов в ответе, с ценой: 7, новых: 0
-[11:32:13 +60s] Sbazar API: phrase=ROG Ally
-[11:32:13 +60s]   Sbazar API (phrase=ROG Ally): 8 лотов в ответе, с ценой: 4, новых: 0
-[11:32:13 +60s] Sbazar API: phrase=Legion Go
-[11:32:14 +60s]   Sbazar API (phrase=Legion Go): 5 лотов в ответе, с ценой: 3, новых: 0
-[11:32:14 +60s] Sbazar API: phrase=RTX
-[11:32:14 +60s]   Sbazar API (phrase=RTX): 10 лотов в ответе, с ценой: 9, новых: 0
-[11:32:14 +60s] Sbazar API: phrase=Radeon RX
-[11:32:14 +60s]   Sbazar API (phrase=Radeon RX): 10 лотов в ответе, с ценой: 7, новых: 0
-[11:32:14 +60s] Sbazar API: phrase=WH-1000XM
-[11:32:14 +61s]   Sbazar API (phrase=WH-1000XM): 0 лотов в ответе, с ценой: 0, новых: 0
-[11:32:14 +61s] Sbazar API: phrase=Roborock
-[11:32:15 +61s]   Sbazar API (phrase=Roborock): 10 лотов в ответе, с ценой: 8, новых: 0
-[11:32:15 +61s] Sbazar API: phrase=Dreame
-[11:32:15 +61s]   Sbazar API (phrase=Dreame): 10 лотов в ответе, с ценой: 9, новых: 0
-[11:32:15 +61s] Sbazar API: phrase=Ray-Ban Meta
-[11:32:15 +61s]   Sbazar API (phrase=Ray-Ban Meta): 3 лотов в ответе, с ценой: 3, новых: 0
-[11:32:15 +61s] Sbazar API: phrase=DJI
-[11:32:15 +62s]   Sbazar API (phrase=DJI): 10 лотов в ответе, с ценой: 9, новых: 0
-[11:32:15 +62s] Sbazar API: phrase=Avata
-[11:32:15 +62s]   Sbazar API (phrase=Avata): 9 лотов в ответе, с ценой: 4, новых: 0
-[11:32:15 +62s] Sbazar API: phrase=Mini 4
-[11:32:16 +62s]   Sbazar API (phrase=Mini 4): 10 лотов в ответе, с ценой: 6, новых: 0
-[11:32:16 +62s] Sbazar API: phrase=PlayStation 5
-[11:32:16 +62s]   Sbazar API (phrase=PlayStation 5): 10 лотов в ответе, с ценой: 10, новых: 0
-[11:32:16 +62s] Sbazar API: phrase=PS5
-[11:32:16 +62s]   Sbazar API (phrase=PS5): 10 лотов в ответе, с ценой: 5, новых: 0
-[11:32:16 +62s] Sbazar API: phrase=Xbox
-[11:32:16 +63s]   Sbazar API (phrase=Xbox): 10 лотов в ответе, с ценой: 6, новых: 0
-[11:32:16 +63s] Sbazar API: phrase=Meta Quest
-[11:32:17 +63s]   Sbazar API (phrase=Meta Quest): 10 лотов в ответе, с ценой: 9, новых: 0
-[11:32:17 +63s] Sbazar API: phrase=Oculus
-[11:32:17 +63s]   Sbazar API (phrase=Oculus): 8 лотов в ответе, с ценой: 6, новых: 0
-[11:32:17 +63s] Проход завершён за 63 с. Ключей статистики: 2029
+[11:46:03 +0s] Старт (лимит 300 с). База: /home/runner/work/monitor-bot/monitor-bot/bazos_seen.db, статистика: /home/runner/work/monitor-bot/monitor-bot/bazos_prices.json
+[11:46:03 +0s] Модели Gemini (белый список ∩ доступные ключу): gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-3.1-flash-lite-preview, gemini-3-flash-preview, gemini-flash-latest
+[11:46:03 +0s] Статистика цен: 2029 ключей
+[11:46:03 +0s] Bazoš: https://mobil.bazos.cz/
+[11:46:06 +3s]   Bazoš [https://mobil.bazos.cz/]: 39 карточек с ценой
+[11:46:06 +3s]   новых: 1
+[11:46:06 +3s]   → лот: Iphone Duo 256 gb, white, používaný týden (50000 Kč)
+[11:46:07 +4s]   📈 Bazoš/Sbazar: iphone|duo| (39 лотов, медиана 57999 Kč)
+[11:46:08 +4s]   ответила модель: gemini-3.5-flash-lite (deal_score=5, should_notify=True)
+[11:46:08 +4s]   ⛔ цена 50000 > 72% скорректированного рынка (57999 Kč) — should_notify=false
+[11:46:08 +4s]   — пропускаю (цена 50000 > 72% рынка 57999 (скорректирован по медиане))
+[11:46:08 +4s] Bazoš: https://pc.bazos.cz/
+[11:46:11 +8s]   Bazoš [https://pc.bazos.cz/]: 37 карточек с ценой
+[11:46:11 +8s]   новых: 1
+[11:46:11 +8s]   → лот: Sony PlayStation 5 Slim Digital Edition 825 GB záruka 24 m (22500 Kč)
+[11:46:12 +9s]   📈 Bazoš/Sbazar: playstation|5|digital,slim (40 лотов, медиана 17000 Kč)
+[11:46:13 +10s]   ответила модель: gemini-3.5-flash-lite (deal_score=3, should_notify=False)
+[11:46:13 +10s]   ⛔ цена 22500 > 72% скорректированного рынка (17000 Kč) — should_notify=false
+[11:46:13 +10s]   — пропускаю (цена 22500 > 72% рынка 17000 (скорректирован по медиане))
+[11:46:13 +10s] Bazoš поиск: Huawei Watch
+[11:46:15 +12s]   Bazoš [Huawei Watch]: 10 карточек, новых: 0
+[11:46:15 +12s] Bazoš поиск: Huawei D2
+[11:46:17 +14s]   Bazoš [Huawei D2]: 5 карточек, новых: 0
+[11:46:17 +14s] Bazoš поиск: Huawei D3
+[11:46:18 +15s]   Bazoš [Huawei D3]: 1 карточек, новых: 0
+[11:46:18 +15s] Bazoš поиск: AirPods
+[11:46:20 +17s]   Bazoš [AirPods]: 10 карточек, новых: 0
+[11:46:20 +17s] Bazoš поиск: Garmin
+[11:46:22 +18s]   Bazoš [Garmin]: 10 карточек, новых: 1
+[11:46:22 +18s]   → лот: Garmin fenix 8 safír amoled (14500 Kč)
+[11:46:22 +19s]   📈 Bazoš/Sbazar: garmin|fenix 8|amoled (8 лотов, медиана 12500 Kč)
+[11:46:23 +20s]   ответила модель: gemini-3.5-flash-lite (deal_score=6, should_notify=True)
+[11:46:23 +20s]   ⛔ цена 14500 > 72% скорректированного рынка (12500 Kč) — should_notify=false
+[11:46:23 +20s]   — пропускаю (цена 14500 > 72% рынка 12500 (скорректирован по медиане))
+[11:46:23 +20s] Bazoš поиск: GoPro
+[11:46:25 +22s]   Bazoš [GoPro]: 10 карточек, новых: 0
+[11:46:25 +22s] Bazoš поиск: Insta360
+[11:46:26 +23s]   Bazoš [Insta360]: 10 карточек, новых: 0
+[11:46:26 +23s] Bazoš поиск: projektor
+[11:46:28 +24s]   Bazoš [projektor]: 10 карточек, новых: 0
+[11:46:28 +24s] Bazoš поиск: Steam Deck
+[11:46:29 +26s]   Bazoš [Steam Deck]: 10 карточек, новых: 0
+[11:46:29 +26s] Bazoš поиск: Nintendo Switch
+[11:46:31 +27s]   Bazoš [Nintendo Switch]: 10 карточек, новых: 1
+[11:46:31 +27s]   → лот: Nintendo Switch OLED (5590 Kč)
+[11:46:32 +29s]   📈 Bazoš/Sbazar: nintendo switch|oled|oled (40 лотов, медиана 6150 Kč)
+[11:46:32 +29s]   ответила модель: gemini-3.5-flash-lite (deal_score=5, should_notify=False)
+[11:46:32 +29s]   ⛔ цена 5590 > 72% скорректированного рынка (6150 Kč) — should_notify=false
+[11:46:32 +29s]   — пропускаю (цена 5590 > 72% рынка 6150 (скорректирован по медиане))
+[11:46:32 +29s] Bazoš поиск: Dyson
+[11:46:34 +31s]   Bazoš [Dyson]: 10 карточек, новых: 0
+[11:46:34 +31s] Bazoš поиск: MacBook
+[11:46:35 +31s]   Bazoš [MacBook]: 10 карточек, новых: 0
+[11:46:35 +31s] Bazoš поиск: iPad
+[11:46:36 +32s]   Bazoš [iPad]: 10 карточек, новых: 0
+[11:46:36 +32s] Bazoš поиск: ROG Ally
+[11:46:38 +35s]   Bazoš [ROG Ally]: 10 карточек, новых: 0
+[11:46:38 +35s] Bazoš поиск: Legion Go
+[11:46:39 +36s]   Bazoš [Legion Go]: 10 карточек, новых: 0
+[11:46:39 +36s] Bazoš поиск: RTX
+[11:46:41 +38s]   Bazoš [RTX]: 10 карточек, новых: 0
+[11:46:41 +38s] Bazoš поиск: Radeon RX
+[11:46:43 +40s]   Bazoš [Radeon RX]: 10 карточек, новых: 0
+[11:46:43 +40s] Bazoš поиск: WH-1000XM
+[11:46:44 +41s]   Bazoš [WH-1000XM]: 10 карточек, новых: 0
+[11:46:44 +41s] Bazoš поиск: Roborock
+[11:46:46 +43s]   Bazoš [Roborock]: 10 карточек, новых: 0
+[11:46:46 +43s] Bazoš поиск: Dreame
+[11:46:48 +44s]   Bazoš [Dreame]: 10 карточек, новых: 0
+[11:46:48 +44s] Bazoš поиск: Ray-Ban Meta
+[11:46:49 +46s]   Bazoš [Ray-Ban Meta]: 10 карточек, новых: 0
+[11:46:49 +46s] Bazoš поиск: DJI
+[11:46:51 +48s]   Bazoš [DJI]: 10 карточек, новых: 0
+[11:46:51 +48s] Bazoš поиск: Avata
+[11:46:53 +50s]   Bazoš [Avata]: 10 карточек, новых: 0
+[11:46:53 +50s] Bazoš поиск: Mini 4
+[11:46:54 +51s]   Bazoš [Mini 4]: 10 карточек, новых: 1
+[11:46:54 +51s]   → лот: DJI mini 4k combo (7200 Kč)
+[11:46:56 +52s]   📈 Bazoš/Sbazar: dji|mini|combo,mini (4 лотов, медиана 6300 Kč)
+[11:46:56 +53s]   ответила модель: gemini-3.5-flash-lite (deal_score=3, should_notify=False)
+[11:46:56 +53s]   ⛔ цена 7200 > 72% скорректированного рынка (6300 Kč) — should_notify=false
+[11:46:56 +53s]   — пропускаю (цена 7200 > 72% рынка 6300 (скорректирован по медиане))
+[11:46:56 +53s] Bazoš поиск: PlayStation 5
+[11:46:58 +55s]   Bazoš [PlayStation 5]: 10 карточек, новых: 0
+[11:46:58 +55s] Bazoš поиск: PS5
+[11:46:59 +56s]   Bazoš [PS5]: 10 карточек, новых: 0
+[11:46:59 +56s] Bazoš поиск: Xbox
+[11:47:00 +57s]   Bazoš [Xbox]: 10 карточек, новых: 0
+[11:47:00 +57s] Bazoš поиск: Meta Quest
+[11:47:02 +59s]   Bazoš [Meta Quest]: 10 карточек, новых: 0
+[11:47:02 +59s] Bazoš поиск: Oculus
+[11:47:04 +61s]   Bazoš [Oculus]: 10 карточек, новых: 0
+[11:47:04 +61s] Bazoš поиск: Apple Watch
+[11:47:05 +62s]   Bazoš [Apple Watch]: 10 карточек, новых: 0
+[11:47:05 +62s] Sbazar API: category_id=94
+[11:47:06 +62s]   Sbazar API (category_id=94): 20 лотов в ответе, с ценой: 9, новых: 0
+[11:47:06 +62s] Sbazar API: category_id=30
+[11:47:06 +63s]   Sbazar API (category_id=30): 20 лотов в ответе, с ценой: 6, новых: 1
+[11:47:06 +63s]   ⊘ модель не распознана, пропускаю без загрузки страницы: iPad Air
+[11:47:06 +63s] Sbazar API: phrase=DJI
+[11:47:06 +63s]   Sbazar API (phrase=DJI): 10 лотов в ответе, с ценой: 9, новых: 0
+[11:47:06 +63s] Sbazar API: phrase=Avata
+[11:47:06 +63s]   Sbazar API (phrase=Avata): 9 лотов в ответе, с ценой: 4, новых: 0
+[11:47:06 +63s] Sbazar API: phrase=Mini 4
+[11:47:07 +63s]   Sbazar API (phrase=Mini 4): 10 лотов в ответе, с ценой: 5, новых: 0
+[11:47:07 +63s] Sbazar API: phrase=PlayStation 5
+[11:47:07 +64s]   Sbazar API (phrase=PlayStation 5): 10 лотов в ответе, с ценой: 10, новых: 0
+[11:47:07 +64s] Sbazar API: phrase=PS5
+[11:47:07 +64s]   Sbazar API (phrase=PS5): 10 лотов в ответе, с ценой: 5, новых: 0
+[11:47:07 +64s] Sbazar API: phrase=Xbox
+[11:47:07 +64s]   Sbazar API (phrase=Xbox): 10 лотов в ответе, с ценой: 5, новых: 0
+[11:47:07 +64s] Sbazar API: phrase=Meta Quest
+[11:47:07 +64s]   Sbazar API (phrase=Meta Quest): 10 лотов в ответе, с ценой: 9, новых: 0
+[11:47:07 +64s] Sbazar API: phrase=Oculus
+[11:47:08 +64s]   Sbazar API (phrase=Oculus): 8 лотов в ответе, с ценой: 6, новых: 0
+[11:47:08 +64s] Sbazar API: phrase=Apple Watch
+[11:47:08 +65s]   Sbazar API (phrase=Apple Watch): 10 лотов в ответе, с ценой: 10, новых: 0
+[11:47:08 +65s] Sbazar API: phrase=Huawei Watch
+[11:47:08 +65s]   Sbazar API (phrase=Huawei Watch): 10 лотов в ответе, с ценой: 5, новых: 0
+[11:47:08 +65s] Sbazar API: phrase=Huawei D2
+[11:47:08 +65s]   Sbazar API (phrase=Huawei D2): 1 лотов в ответе, с ценой: 0, новых: 0
+[11:47:08 +65s] Sbazar API: phrase=Huawei D3
+[11:47:08 +65s]   Sbazar API (phrase=Huawei D3): 0 лотов в ответе, с ценой: 0, новых: 0
+[11:47:08 +65s] Sbazar API: phrase=AirPods
+[11:47:09 +65s]   Sbazar API (phrase=AirPods): 10 лотов в ответе, с ценой: 5, новых: 0
+[11:47:09 +65s] Sbazar API: phrase=Garmin
+[11:47:09 +66s]   Sbazar API (phrase=Garmin): 10 лотов в ответе, с ценой: 7, новых: 0
+[11:47:09 +66s] Sbazar API: phrase=GoPro
+[11:47:09 +66s]   Sbazar API (phrase=GoPro): 10 лотов в ответе, с ценой: 5, новых: 0
+[11:47:09 +66s] Sbazar API: phrase=Insta360
+[11:47:09 +66s]   Sbazar API (phrase=Insta360): 7 лотов в ответе, с ценой: 6, новых: 0
+[11:47:09 +66s] Sbazar API: phrase=projektor
+[11:47:09 +66s]   Sbazar API (phrase=projektor): 10 лотов в ответе, с ценой: 4, новых: 0
+[11:47:09 +66s] Sbazar API: phrase=Steam Deck
+[11:47:10 +67s]   Sbazar API (phrase=Steam Deck): 10 лотов в ответе, с ценой: 10, новых: 0
+[11:47:10 +67s] Sbazar API: phrase=Nintendo Switch
+[11:47:10 +67s]   Sbazar API (phrase=Nintendo Switch): 10 лотов в ответе, с ценой: 6, новых: 0
+[11:47:10 +67s] Sbazar API: phrase=Dyson
+[11:47:10 +67s]   Sbazar API (phrase=Dyson): 10 лотов в ответе, с ценой: 9, новых: 0
+[11:47:10 +67s] Sbazar API: phrase=MacBook
+[11:47:10 +67s]   Sbazar API (phrase=MacBook): 10 лотов в ответе, с ценой: 10, новых: 0
+[11:47:10 +67s] Sbazar API: phrase=iPad
+[11:47:11 +67s]   Sbazar API (phrase=iPad): 10 лотов в ответе, с ценой: 7, новых: 0
+[11:47:11 +67s] Sbazar API: phrase=ROG Ally
+[11:47:11 +68s]   Sbazar API (phrase=ROG Ally): 8 лотов в ответе, с ценой: 4, новых: 0
+[11:47:11 +68s] Sbazar API: phrase=Legion Go
+[11:47:11 +68s]   Sbazar API (phrase=Legion Go): 5 лотов в ответе, с ценой: 3, новых: 0
+[11:47:11 +68s] Sbazar API: phrase=RTX
+[11:47:11 +68s]   Sbazar API (phrase=RTX): 10 лотов в ответе, с ценой: 9, новых: 0
+[11:47:11 +68s] Sbazar API: phrase=Radeon RX
+[11:47:11 +68s]   Sbazar API (phrase=Radeon RX): 10 лотов в ответе, с ценой: 7, новых: 0
+[11:47:11 +68s] Sbazar API: phrase=WH-1000XM
+[11:47:12 +68s]   Sbazar API (phrase=WH-1000XM): 0 лотов в ответе, с ценой: 0, новых: 0
+[11:47:12 +68s] Sbazar API: phrase=Roborock
+[11:47:12 +69s]   Sbazar API (phrase=Roborock): 10 лотов в ответе, с ценой: 8, новых: 0
+[11:47:12 +69s] Sbazar API: phrase=Dreame
+[11:47:12 +69s]   Sbazar API (phrase=Dreame): 10 лотов в ответе, с ценой: 9, новых: 0
+[11:47:12 +69s] Sbazar API: phrase=Ray-Ban Meta
+[11:47:12 +69s]   Sbazar API (phrase=Ray-Ban Meta): 3 лотов в ответе, с ценой: 3, новых: 0
+[11:47:12 +69s] Проход завершён за 69 с. Ключей статистики: 2029
