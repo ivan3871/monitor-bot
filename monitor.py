@@ -36,7 +36,7 @@ GEMINI_TIMEOUT = 12
 GEMINI_COOLDOWN_SEC = 18
 
 SEARCH_KEYWORDS = [
-    "Ray-Ban Meta", "DJI", "Avata", "Mini 4", "PlayStation 5", "PS5", "Xbox", "Meta Quest",
+    "Ray-Ban Meta", "Rokid Max 2", "Rokid", "DJI", "Avata", "Mini 4", "PlayStation 5", "PS5", "Xbox", "Meta Quest",
     "Oculus", "Apple Watch", "Huawei Watch", "Huawei D2", "Huawei D3", "AirPods", "Garmin", "GoPro", "Insta360", "projektor",
     "Steam Deck", "Nintendo Switch", "Dyson", "MacBook", "iPad",
     "ROG Ally", "Legion Go", "RTX", "Radeon RX", "WH-1000XM", "Roborock", "Dreame",
@@ -238,7 +238,7 @@ LIQUID_KEYWORDS = [
     "sony", "canon", "nikon", "fuji", "gopro", "insta360", "lumix", "objektiv",
     "fotoaparát", "fotoaparat", "kamera", "rtx", "gtx", "radeon", "geforce",
     "nvidia", "grafick", "herní", "gaming", "notebook", "laptop",
-    "ray-ban", "rayban", "meta", "quest", "oculus", "garmin", "projektor", "dyson",
+    "ray-ban", "rayban", "rokid", "meta", "quest", "oculus", "garmin", "projektor", "dyson",
     "rog ally", "legion go", "1000xm", "roborock", "dreame", "rx ",
 ]
 
@@ -607,6 +607,69 @@ def _extra_device(t):
         return brand, model, set()
     return None
 
+# --- Смарт-очки и AR/VR: Ray-Ban Meta, Rokid ---
+RAY_BAN_RE = re.compile(r"(?<!\w)ray[\s\-]*ban", re.I)
+# «bez kamery», «není Meta» и т.п. не считаются признаком смарт-очков
+SMART_NEGATION_RE = re.compile(
+    r"(?<!\w)(?:bez|není|neni|nejsou|nejedná se o|nejedna se o|ne)\s+(?:(?:to|model|verze|žádné|zadne|žádná|zadna)\s+)?(?:ray[\s\-]*ban\s+)?"
+    r"(?:meta|ai|kamer\w*|audi[oa]\w*|smart\w*|chytr\w*)",
+    re.I,
+)
+SMART_GLASSES_RE = re.compile(
+    r"(?<!\w)(?:meta(?!\w)|ai(?!\w)|kamer\w*|camera|audio|smart\s*glass\w*|smart\s*br[ýy]l\w*|chytr\w+\s+br[ýy]l\w*)",
+    re.I,
+)
+RAY_BAN_GEN2_RE = re.compile(
+    r"\bgen(?:erace|eration|erácie)?\W{0,3}2\b|\b2\W{0,2}gen(?:erace|erace|eration|\b)|\bdruh\w+\s+generac",
+    re.I,
+)
+SMART_ACCESSORY_RE = re.compile(
+    r"^\W*(?:(?:náhradní|nahradni|originální|originalni)\s+)?"
+    r"(?:adapt[ée]r\w*|redukce|hub|čočky|cocky|vložky|vlozky|skla|sklo|držák|drzak|nabíjecí|nabijeci)(?!\w)",
+    re.I,
+)
+# Консоль/телефон ПЕРЕД словом Rokid (не «pro PS5») — это смешанный комплект, в статистику не берём
+ROKID_MIXED_RE = re.compile(
+    r"(?<!\bpro )(?<!\bk )(?<!\bna )\b(?:ps5|playstation|steam deck|nintendo|switch|iphone|macbook)\b.*\brokid\b"
+)
+SMART_DEVICES = ("rokid", "ray-ban")
+
+
+def _is_smart_ray_ban(text):
+    """True, если в тексте есть признаки смарт-очков (Meta / AI / камера / audio / smart glasses)."""
+    return bool(SMART_GLASSES_RE.search(SMART_NEGATION_RE.sub(" ", text or "")))
+
+
+def _smart_glasses(t, title, desc):
+    """(device, model, mods) для Rokid / Ray-Ban; None, если это не они.
+    model=None — бренд найден, но это не целевая позиция. t — нормализованный заголовок."""
+    if re.search(r"\brokid\b", t):
+        if SMART_ACCESSORY_RE.search(title) or ROKID_MIXED_RE.search(t):
+            return "rokid", None, set()
+        station = re.search(r"\bstation(?:\s*(2|pro(?!\s+(?:ps|playstation|steam|switch|nintendo|iphone|android|xbox|pc|mac|rokid))))?\b", t)
+        station_name = ("station %s" % (station.group(1) or "")).strip() if station else None
+        m = re.search(r"\bmax(?:\s*(2|pro(?!\s+(?:ps|playstation|steam|switch|nintendo|iphone|android|xbox|pc|mac|rokid))))?\b", t)
+        if m:
+            model = ("max %s" % (m.group(1) or "")).strip()
+            # комплект очки + Station считаем отдельно от одних очков
+            return "rokid", model, ({station_name} if station_name else set())
+        if station_name:
+            return "rokid", station_name, set()
+        m = re.search(r"\b(air|ar\s*lite|ar\s*spatial)\b", t)
+        return "rokid", (m.group(1) if m else None), set()
+
+    if RAY_BAN_RE.search(title):
+        text = "%s %s" % (title, desc or "")
+        if SMART_ACCESSORY_RE.search(title) or not _is_smart_ray_ban(text):
+            return "ray-ban", None, set()
+        if re.search(r"\bdisplay\b", t):
+            return "ray-ban", "meta display", set()
+        # поколение: сначала по заголовку, затем по описанию
+        is_gen2 = RAY_BAN_GEN2_RE.search(t) or RAY_BAN_GEN2_RE.search(desc or "") or re.search(r"\bmeta\s*2\b", t)
+        return "ray-ban", ("meta gen 2" if is_gen2 else "meta"), set()
+    return None
+
+
 DEVICE_PATTERNS = [
     (r"\brx\s?[5-9]\d{3}\b", "radeon"),
     (r"\biphone\s*(se)?\b", "iphone"),
@@ -687,6 +750,13 @@ def extract_model_signature(title, desc=""):
     t = re.sub(r"\b(\d{1,2})(pro|max|plus|mini|ultra|air|s)\b", r"\1 \2", t)
 
     t = re.sub(r"\b((?:rtx|gtx|rx)\s*\d{3,4})\s*(ti|super|xtx|xt|gre)\b", r"\1 \2", t)
+
+    glasses = _smart_glasses(t, title, desc)
+    if glasses:
+        device, model, mods = glasses
+        if not model:
+            return None
+        return {"device": device, "model": model, "mods": frozenset(mods), "storage": None, "kit": None}
 
     extra = _extra_device(t)
     if extra:
@@ -978,7 +1048,11 @@ def _sanitize_loaded_prices(data):
         if len(parts) < 3:
             continue
         dev, mod, mods = parts[0], parts[1], parts[2]
-        if dev == "insta360" and re.fullmatch(r"\d+", mod):
+        if dev == "ray-ban" and not mod.startswith("meta"):
+            # старые ключи по первому числу в названии: обычные очки вперемешку со смарт
+            data.pop(k, None)
+            removed += 1
+        elif dev == "insta360" and re.fullmatch(r"\d+", mod):
             data.pop(k, None)
             removed += 1
         elif dev == "macbook" and not (re.search(r"\bm[1-5]\b", mod) or re.fullmatch(r"20\d{2}", mod)):
@@ -1031,6 +1105,11 @@ def remember_bazos_price(ad, data, desc=""):
     if not sig:
         return
     key = signature_key(sig)
+    if sig["device"] == "ray-ban" and ad.get("id"):
+        # поколение могло открыться только в полном описании — убираем лот из другой корзины
+        for k, b in data.items():
+            if k != key and k.startswith("ray-ban|") and isinstance(b, dict):
+                b["prices"] = [e for e in b.get("prices", []) if e.get("id") != str(ad["id"])]
     bucket = data.setdefault(key, {"prices": []})
     if not isinstance(bucket, dict):
         bucket = {"prices": []}
@@ -1273,6 +1352,9 @@ def get_market_stats(ad, prices_data, desc=""):
     )
     # Для дронов широкий поиск без указания комплектации запрещён, чтобы тушки не мешались с combo
     if sig["device"] == "dji" and sig.get("kit") != "combo":
+        ambiguous_broad = True
+    # Очки: широкая выборка смешала бы поколения (Meta / Gen 2) и комплекты Rokid
+    if sig["device"] in SMART_DEVICES:
         ambiguous_broad = True
 
     if (LOW_STATS_RADAR_ENABLED and LOW_STATS_BROAD_SEARCH_ENABLED
@@ -2351,6 +2433,10 @@ def hard_prefilter(ad, keyword=None):
     if _extra_device(re.sub(r"[^\w\s]+", " ", title_l)) and _is_consumable_lot(title_l):
         return False, "расходник/аксессуар вместо устройства"
 
+    # Ray-Ban: только смарт-очки. Фильтр не касается Rokid («brýle» там — нормально)
+    if RAY_BAN_RE.search(title_l) and "rokid" not in title_l and not _is_smart_ray_ban(text_l):
+        return False, "обычные очки/оправа Ray-Ban (нет признаков смарт-очков)"
+
     m = _NON_DEVICE_RE.search(title_l)
     if m:
         return False, "нерелевантный товар «%s»" % m.group(0)
@@ -2715,12 +2801,23 @@ iCloud не дефект. is_broken=true — только при реальны�
 
 is_liquid=true для: консолей (PS5, Xbox Series S / Series X, Switch OLED, Switch 2, Steam Deck),
 дронов DJI (Avata, Mini, Air, Mavic — предпочтительно в комплекте Fly More Combo / с пультом/очками),
-умных очков (Ray-Ban Meta), VR (Meta Quest, Oculus), техники Apple (iPhone, MacBook M-серии, iPad Pro/Air,
+AR/VR и умных очков (Ray-Ban Meta, Rokid Max 2 / Max / Station), VR (Meta Quest, Oculus), техники Apple (iPhone, MacBook M-серии, iPad Pro/Air,
 Apple Watch, AirPods Pro/Max), часов Garmin и дорогих Huawei Watch (ТОЛЬКО Watch D / D2 / D3, Ultimate, GT 4 / GT 5 Pro, Watch 4 / 5 Pro — бюджетные Huawei Watch Fit, Band, SE и старые GT 1/2/3 помечай is_liquid=false), современных
 экшн-камер (GoPro, Insta360), проекторов, мощных игровых ноутбуков и видеокарт RTX/Radeon.
 
 is_liquid=false для нишевого/устаревшего/бытовой техники/крупногабарита (стиралки, холодильники,
 посудомойки, плиты, ТВ от 43"). Для крупной техники is_target_item=false.
+
+СМАРТ-ОЧКИ И AR/VR — ЦЕЛЕВЫЕ ПОЗИЦИИ:
+- Rokid Max 2 (а также Rokid Max, Rokid Station) — AR-очки и приставка к ним. Целевой товар,
+  is_target_item=true, is_liquid=true. Слово «brýle» в описании здесь нормально и НЕ повод для отказа.
+  Различай: только очки, только Station, комплект очки + Station. Max и Max 2 — разные модели.
+- Ray-Ban Meta (включая Gen 2) — смарт-очки с камерой, звуком и Meta AI. Целевой товар,
+  is_target_item=true, is_liquid=true. Различай первое поколение и Gen 2.
+ОБЫЧНАЯ ОПТИКА — ОТКАЗ: солнцезащитные и диоптрийные очки, оправы Ray-Ban без электроники
+(sluneční brýle, dioptrické brýle, obroučky, polarizované без Meta/камеры/звука), а также отдельные
+чехлы, линзы и переходники — ВСЕГДА is_target_item=false, should_notify=false.
+Диоптрийные линзы в настоящих Ray-Ban Meta отказом не являются.
 
 ФОТОТЕХНИКА: старые и нишевые фотоаппараты, плёночные и среднеформатные камеры, обычную фотооптику
 помечай is_liquid=false. Современные экшн-камеры (GoPro, Insta360) оценивай как обычно.
@@ -3411,6 +3508,18 @@ def _run_dry_self_tests():
         ("Náhradní kartáče a filtry pro Roborock S7", 1600, "", False),
         ("Náušníky pro Sony WH-1000XM4", 1600, "", False),
     ]
+    sample_titles += [
+        ("Rokid Max 2", 6000, "rokid|max 2|", True),
+        ("AR brýle Rokid Max, pro PS5 a Steam Deck", 4000, "rokid|max|", True),
+        ("Rokid Station 2", 2500, "rokid|station 2|", True),
+        ("Rokid Station", 2000, "rokid|station|", True),
+        ("Rokid Max 2 + Station", 8000, "rokid|max 2|station", True),
+        ("Ray-Ban Meta Wayfarer", 5000, "ray-ban|meta|", True),
+        ("Ray Ban Meta Gen 2, dioptrické", 7000, "ray-ban|meta gen 2|", True),
+        ("Sluneční brýle Ray-Ban Aviator", 2500, "", False),
+        ("Ray-Ban polarizované, bez kamery", 2000, "", False),
+        ("Obroučky Ray-Ban RB5154", 1800, "", False),
+    ]
     for title in (
         "Waterblock EKWB pro RTX 3080",
         "PC Ryzen 7, RX 6800 XT",
@@ -3432,6 +3541,9 @@ def _run_dry_self_tests():
             key = signature_key(sig)
             assert key == expected_key, "signature mismatch for %s: got %s != %s" % (title, key, expected_key)
             _model_query(sig)
+    assert hard_prefilter({"title": "Rokid Max 2", "snippet": "AR brýle, dioptrické vložky", "price": 6000})[0]
+    assert hard_prefilter({"title": "Ray-Ban Wayfarer", "snippet": "chytré brýle s kamerou", "price": 5000})[0]
+    assert extract_model_signature("Ray-Ban Meta", "druhá generace")["model"] == "meta gen 2"
     assert extract_model_signature("iPad Air záruka do 2028") is None, "год гарантии не модель"
     assert extract_model_signature("iPad 2024, záruka do 05/2026")["model"] == "2024"
     assert _model_query(extract_model_signature("Sony WH-1000XM4")) == "sony wh-1000xm4"
