@@ -36,7 +36,7 @@ GEMINI_TIMEOUT = 12
 GEMINI_COOLDOWN_SEC = 18
 
 SEARCH_KEYWORDS = [
-    "Ray-Ban Meta", "Rokid Max 2", "Rokid", "DJI", "Avata", "Mini 4", "PlayStation 5", "PS5", "Xbox", "Meta Quest",
+    "Ray-Ban Meta", "Rokid", "Rokid Max", "DJI", "Avata", "Mini 4", "PlayStation 5", "PS5", "Xbox", "Meta Quest",
     "Oculus", "Apple Watch", "Huawei Watch", "Huawei D2", "Huawei D3", "AirPods", "Garmin", "GoPro", "Insta360", "projektor",
     "Steam Deck", "Nintendo Switch", "Dyson", "MacBook", "iPad",
     "ROG Ally", "Legion Go", "RTX", "Radeon RX", "WH-1000XM", "Roborock", "Dreame",
@@ -206,6 +206,8 @@ LIVE_SBAZAR_LIMIT = 20               # сколько объявлений бр�
 LIVE_CLUSTER_MIN_RATIO = 0.35        # цены ниже 35% медианы кластера — мусор/чехлы/скам
 LIVE_CLUSTER_MAX_RATIO = 2.50        # цены выше 250% медианы кластера — выбросы/ошибки
 MAX_GADGET_PRICE_CZK = 120000        # потолок адекватной цены б/у гаджета в выборке
+# Подстроки в названии, для которых потолок не действует (например "rtx 6000"). Пусто — исключений нет.
+HIGH_PRICE_EXCEPTIONS = []
 LIVE_QUERIED = set()                 # модели, по которым живой поиск уже был в этом прогоне
 LIVE_QUERY_COUNT = [0]
 TELEGRAM_MAX_PHONE_ITEMS_PER_RUN = 8
@@ -656,7 +658,16 @@ def _smart_glasses(t, title, desc):
         if station_name:
             return "rokid", station_name, set()
         m = re.search(r"\b(air|ar\s*lite|ar\s*spatial)\b", t)
-        return "rokid", (m.group(1) if m else None), set()
+        if m:
+            return "rokid", m.group(1), set()
+        # AI-очки: порядок важен — «AI Glasses Style» это модель Style
+        if re.search(r"\bstyle\b", t):
+            return "rokid", "style", set()
+        if re.search(r"\bai\s+(?:glasses|br[ýy]le)\b", t):
+            return "rokid", "ai glasses", set()
+        if re.search(r"\bglasses\b|\bchytr\w+\s+br[ýy]le\b", t):
+            return "rokid", "glasses", set()
+        return "rokid", None, set()
 
     if RAY_BAN_RE.search(title):
         text = "%s %s" % (title, desc or "")
@@ -1095,7 +1106,7 @@ def remember_bazos_price(ad, data, desc=""):
     if ad.get("source") not in ("bazos", "sbazar"):
         return
     price = ad.get("price")
-    if not isinstance(price, int) or price < MIN_PRICE_CZK:
+    if not isinstance(price, int) or price < MIN_PRICE_CZK or _over_price_cap(ad.get("title"), price):
         return
     title_l = (ad.get("title") or "").lower()
     for w in HARD_STOP_WORDS + TITLE_ONLY_STOP_WORDS:
@@ -1310,6 +1321,8 @@ def get_market_stats(ad, prices_data, desc=""):
     """Статистика Bazoš/Sbazar по модели лота: сначала локальная база, при n < 3 — живой поиск.
     При n = 1..2 в режиме радара возвращает приближённую статистику (approximate=True, reliable=False)."""
     if not isinstance(prices_data, dict):
+        return None
+    if _over_price_cap(ad.get("title"), ad.get("price")):
         return None
     full_desc = desc or ad.get("snippet") or ""
     stats, key, prices = lookup_price_stats(ad["title"], prices_data, allow_partial=False, desc=full_desc)
@@ -2399,6 +2412,14 @@ _HARD_STOP_RE = _compile_stop_re(HARD_STOP_WORDS)
 _TITLE_STOP_RE = _compile_stop_re(TITLE_ONLY_STOP_WORDS)
 
 
+def _over_price_cap(title, price):
+    """True, если лот дороже MAX_GADGET_PRICE_CZK и не входит в исключения."""
+    if not price or price <= MAX_GADGET_PRICE_CZK:
+        return False
+    title_l = (title or "").lower()
+    return not any(x.lower() in title_l for x in HIGH_PRICE_EXCEPTIONS)
+
+
 def hard_prefilter(ad, keyword=None):
     title = (ad.get("title") or "")
     snippet = (ad.get("snippet") or "")
@@ -2412,6 +2433,9 @@ def hard_prefilter(ad, keyword=None):
         return False, "цена 0/1 Kč (мусор)"
     if price < MIN_PRICE_CZK:
         return False, "цена %s < %s Kč" % (price, MIN_PRICE_CZK)
+
+    if _over_price_cap(title, price):
+        return False, "цена %s > потолка %s Kč" % (price, MAX_GADGET_PRICE_CZK)
 
     m = _HARD_STOP_RE.search(text_l)
     if m:
@@ -2801,7 +2825,7 @@ iCloud не дефект. is_broken=true — только при реальны�
 
 is_liquid=true для: консолей (PS5, Xbox Series S / Series X, Switch OLED, Switch 2, Steam Deck),
 дронов DJI (Avata, Mini, Air, Mavic — предпочтительно в комплекте Fly More Combo / с пультом/очками),
-AR/VR и умных очков (Ray-Ban Meta, Rokid Max 2 / Max / Station), VR (Meta Quest, Oculus), техники Apple (iPhone, MacBook M-серии, iPad Pro/Air,
+AR/VR и умных очков (Ray-Ban Meta, Rokid Max 2 / Max / Station / AI Glasses / Style), VR (Meta Quest, Oculus), техники Apple (iPhone, MacBook M-серии, iPad Pro/Air,
 Apple Watch, AirPods Pro/Max), часов Garmin и дорогих Huawei Watch (ТОЛЬКО Watch D / D2 / D3, Ultimate, GT 4 / GT 5 Pro, Watch 4 / 5 Pro — бюджетные Huawei Watch Fit, Band, SE и старые GT 1/2/3 помечай is_liquid=false), современных
 экшн-камер (GoPro, Insta360), проекторов, мощных игровых ноутбуков и видеокарт RTX/Radeon.
 
@@ -2812,6 +2836,8 @@ is_liquid=false для нишевого/устаревшего/бытовой т
 - Rokid Max 2 (а также Rokid Max, Rokid Station) — AR-очки и приставка к ним. Целевой товар,
   is_target_item=true, is_liquid=true. Слово «brýle» в описании здесь нормально и НЕ повод для отказа.
   Различай: только очки, только Station, комплект очки + Station. Max и Max 2 — разные модели.
+- Rokid AI Glasses, Rokid Glasses, Rokid AI Glasses Style — смарт-очки с AI и камерой. Целевой товар,
+  is_target_item=true, is_liquid=true. Это разные модели: не оценивай их по цене Max / Max 2.
 - Ray-Ban Meta (включая Gen 2) — смарт-очки с камерой, звуком и Meta AI. Целевой товар,
   is_target_item=true, is_liquid=true. Различай первое поколение и Gen 2.
 ОБЫЧНАЯ ОПТИКА — ОТКАЗ: солнцезащитные и диоптрийные очки, оправы Ray-Ban без электроники
@@ -3516,6 +3542,12 @@ def _run_dry_self_tests():
         ("Rokid Max 2 + Station", 8000, "rokid|max 2|station", True),
         ("Ray-Ban Meta Wayfarer", 5000, "ray-ban|meta|", True),
         ("Ray Ban Meta Gen 2, dioptrické", 7000, "ray-ban|meta gen 2|", True),
+        ("chytré brýle Rokid AI Glasses Style", 7000, "rokid|style|", True),
+        ("Nové Rokid AI Glasses, nevhodný dar", 9000, "rokid|ai glasses|", True),
+        ("Rokid AI Glasses – chytré AI brýle s displejem", 11000, "rokid|ai glasses|", True),
+        ("Rokid Glasses", 8000, "rokid|glasses|", True),
+        ("RTX5090 32GB", 170000, "", False),
+        ("Dioptrické brýle Ray-Ban Round Metal", 2500, "", False),
         ("Sluneční brýle Ray-Ban Aviator", 2500, "", False),
         ("Ray-Ban polarizované, bez kamery", 2000, "", False),
         ("Obroučky Ray-Ban RB5154", 1800, "", False),
