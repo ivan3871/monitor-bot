@@ -42,6 +42,12 @@ SEARCH_KEYWORDS = [
     "ROG Ally", "Legion Go", "RTX", "Radeon RX", "WH-1000XM", "Roborock", "Dreame",
 ]
 
+# Эти запросы выполняются первыми на Bazoš и Sbazar, до категорий и ротации (иначе не хватает времени)
+PRIORITY_KEYWORDS = ["PlayStation 5", "PS5"]
+PRIORITY_SEARCH_LIMIT = 20
+SBAZAR_PHRASES_DONE = []             # какие запросы реально выполнились (для сводки)
+BAZOS_QUERIES_DONE = []
+
 CATEGORY_URLS = [
     "https://mobil.bazos.cz/",
     "https://pc.bazos.cz/",
@@ -240,7 +246,7 @@ LIQUID_KEYWORDS = [
     "sony", "canon", "nikon", "fuji", "gopro", "insta360", "lumix", "objektiv",
     "fotoaparát", "fotoaparat", "kamera", "rtx", "gtx", "radeon", "geforce",
     "nvidia", "grafick", "herní", "gaming", "notebook", "laptop",
-    "ray-ban", "rayban", "rokid", "meta", "quest", "oculus", "garmin", "projektor", "dyson",
+    "ray-ban", "rayban", "rokid", "galaxy tab", "meta", "quest", "oculus", "garmin", "projektor", "dyson",
     "rog ally", "legion go", "1000xm", "roborock", "dreame", "rx ",
 ]
 
@@ -681,6 +687,37 @@ def _smart_glasses(t, title, desc):
     return None
 
 
+# --- Планшеты Samsung Galaxy Tab ---
+GALAXY_TAB_RE = re.compile(
+    r"\btab\s*([as])\s*(\d{1,2})(?!\d|[.,]\d)(?:\s*(fe)\b)?"
+    r"(\+(?!\s*s[\s\-]?pen)|\s*(?:plus|ultra|lite)\b)?(?:\s*(fe)\b)?"
+)
+TAB_ACCESSORY_RE = re.compile(
+    r"^\W*(?:kl[áa]vesnice|book\s*cover|keyboard|pero|stylus|s[\s\-]?pen|sklo|f[óo]lie)(?!\w)"
+    r"|(?<!\w)(?:pro|na|k)\s+(?:samsung\s+)?(?:galaxy\s+)?tab(?!\w)"
+)
+
+
+def _galaxy_tab(title_l):
+    """(matched, model) для Galaxy Tab. model=None — это аксессуар к планшету."""
+    if "samsung" not in title_l and "galaxy" not in title_l:
+        return False, None
+    m = GALAXY_TAB_RE.search(title_l)
+    if not m:
+        return False, None
+    if TAB_ACCESSORY_RE.search(title_l):
+        return True, None
+    model = "%s%s" % (m.group(1), m.group(2))
+    suffix = (m.group(4) or "").strip()
+    if suffix in ("+", "plus"):
+        suffix = "+"
+    if m.group(3) or m.group(5):
+        model += " fe"
+    if suffix:
+        model += suffix if suffix == "+" else " " + suffix
+    return True, model
+
+
 DEVICE_PATTERNS = [
     (r"\brx\s?[5-9]\d{3}\b", "radeon"),
     (r"\biphone\s*(se)?\b", "iphone"),
@@ -769,6 +806,14 @@ def extract_model_signature(title, desc=""):
             return None
         return {"device": device, "model": model, "mods": frozenset(mods), "storage": None, "kit": None}
 
+    is_tab, tab_model = _galaxy_tab(title.lower())
+    if is_tab:
+        if not tab_model:
+            return None
+        gbs = [int(n) for n, u in STORAGE_RE.findall(t) if u.startswith("g")]
+        storage = ("%sgb" % max(gbs)) if gbs else None
+        return {"device": "samsung tab", "model": tab_model, "mods": frozenset(), "storage": storage, "kit": None}
+
     extra = _extra_device(t)
     if extra:
         device, model, mods = extra
@@ -829,6 +874,9 @@ def extract_model_signature(title, desc=""):
         return None
     if re.search(r"\b(?:rtx|gtx|rx)\s*\d{3,4}\b", t) and "podobn" in t:
         return None
+
+    if device == "playstation" and re.search(r"\b(?:ps|playstation)\s*plus\b", t):
+        mods.discard("plus")  # подписка PS Plus, а не модификация консоли
 
     if device in ("rtx", "gtx", "radeon"):
         mods.discard("sapphire")  # бренд видеокарты, а не модификация (в отличие от Garmin)
@@ -1367,7 +1415,7 @@ def get_market_stats(ad, prices_data, desc=""):
     if sig["device"] == "dji" and sig.get("kit") != "combo":
         ambiguous_broad = True
     # Очки: широкая выборка смешала бы поколения (Meta / Gen 2) и комплекты Rokid
-    if sig["device"] in SMART_DEVICES:
+    if sig["device"] in SMART_DEVICES or sig["device"] == "samsung tab":
         ambiguous_broad = True
 
     if (LOW_STATS_RADAR_ENABLED and LOW_STATS_BROAD_SEARCH_ENABLED
@@ -2292,24 +2340,24 @@ def _rotated_keywords():
     return SEARCH_KEYWORDS[i:] + SEARCH_KEYWORDS[:i]
 
 
-def run_cycle_sbazar(conn, prices_data, phone_state):
+def run_cycle_sbazar(conn, prices_data, phone_state, keywords=None, categories=True, first=None):
     """Sbazar через внутренний JSON REST API. 2 ошибки подряд — обход Sbazar прекращается."""
     SBAZAR_ERR[0] = 0
-    sbazar_first = not db_has_prefix(conn, "sbazar_")
+    sbazar_first = (not db_has_prefix(conn, "sbazar_")) if first is None else first
     counter = [FIRST_RUN_TEST_COUNT if sbazar_first else 0]
     if sbazar_first:
         log("Sbazar: первый запуск (2 тестовые проверки, остальное — в «просмотренные»)")
 
     targets = []
-    for cid in SBAZAR_CATEGORY_IDS:
+    for cid in (SBAZAR_CATEGORY_IDS if categories else []):
         targets.append(("category_id=%s" % cid, {
             "category_id": cid,
             "limit": SBAZAR_CATEGORY_LIMIT,
         }))
-    for kw in _rotated_keywords():
+    for kw in (keywords or [k for k in _rotated_keywords() if k not in PRIORITY_KEYWORDS]):
         targets.append(("phrase=%s" % kw, {
             "phrase": kw,
-            "limit": SBAZAR_SEARCH_LIMIT,
+            "limit": PRIORITY_SEARCH_LIMIT if kw in PRIORITY_KEYWORDS else SBAZAR_SEARCH_LIMIT,
         }))
 
     for label, params in targets:
@@ -2364,7 +2412,8 @@ def run_cycle_sbazar(conn, prices_data, phone_state):
         SBAZAR_ERR[0] = 0
 
         if label.startswith("phrase="):
-            ads = ads[:SBAZAR_SEARCH_LIMIT]
+            SBAZAR_PHRASES_DONE.append(params["phrase"])
+            ads = ads[:params["limit"]]
 
         for a in ads:
             remember_bazos_price(a, prices_data)
@@ -2412,6 +2461,25 @@ _HARD_STOP_RE = _compile_stop_re(HARD_STOP_WORDS)
 _TITLE_STOP_RE = _compile_stop_re(TITLE_ONLY_STOP_WORDS)
 
 
+CONSOLE_FIRST_RE = re.compile(
+    r"^\W*(?:(?:prod[aá]m|nab[ií]z[ií]m|sony|hern[ií]|konzole|konzoli|nov[aáéý]|zánovn\w*)\W+)*"
+    r"(?:ps\s?[45]|playstation(?:\s*[45])?)(?!\w)"
+)
+CONSOLE_JOIN_RE = re.compile(r"(?:\+|,|&|/|(?<!\w)(?:a|i|s|se|plus|včetně|vcetne|vč)(?!\w))[^+,&/]*$")
+CONSOLE_BUNDLE_MIN_PRICE_CZK = 4000   # дешевле — это аксессуар, а не консоль с комплектом
+
+
+def _is_console_bundle(title_l, price):
+    """True для «PS5 + 2x DualSense», «PlayStation 5 Slim s ovladačem»: консоль впереди, аксессуар довеском."""
+    head = CONSOLE_FIRST_RE.search(title_l)
+    if not head or (price or 0) < CONSOLE_BUNDLE_MIN_PRICE_CZK:
+        return False
+    stop = _TITLE_STOP_RE.search(title_l, head.end())
+    if not stop:
+        return True
+    return bool(CONSOLE_JOIN_RE.search(title_l[head.end():stop.start()]))
+
+
 def _over_price_cap(title, price):
     """True, если лот дороже MAX_GADGET_PRICE_CZK и не входит в исключения."""
     if not price or price <= MAX_GADGET_PRICE_CZK:
@@ -2445,7 +2513,8 @@ def hard_prefilter(ad, keyword=None):
     if contact_hit:
         return False, "увод на email/мессенджер «%s»" % contact_hit
 
-    is_bundle = _title_is_bundle(title_l)
+    console_bundle = _is_console_bundle(title_l, price)
+    is_bundle = _title_is_bundle(title_l) or console_bundle
     if not is_bundle:
         m = _TITLE_STOP_RE.search(title_l)
         if m:
@@ -2462,7 +2531,8 @@ def hard_prefilter(ad, keyword=None):
         return False, "обычные очки/оправа Ray-Ban (нет признаков смарт-очков)"
 
     m = _NON_DEVICE_RE.search(title_l)
-    if m:
+    # «PS5 + Lego Star Wars» — это игра в комплекте, а не конструктор
+    if m and not (console_bundle and m.group(0) == "lego"):
         return False, "нерелевантный товар «%s»" % m.group(0)
 
     sig = extract_model_signature(title, snippet)
@@ -2826,6 +2896,7 @@ iCloud не дефект. is_broken=true — только при реальны�
 is_liquid=true для: консолей (PS5, Xbox Series S / Series X, Switch OLED, Switch 2, Steam Deck),
 дронов DJI (Avata, Mini, Air, Mavic — предпочтительно в комплекте Fly More Combo / с пультом/очками),
 AR/VR и умных очков (Ray-Ban Meta, Rokid Max 2 / Max / Station / AI Glasses / Style), VR (Meta Quest, Oculus), техники Apple (iPhone, MacBook M-серии, iPad Pro/Air,
+планшетов Samsung Galaxy Tab (серии S и A9),
 Apple Watch, AirPods Pro/Max), часов Garmin и дорогих Huawei Watch (ТОЛЬКО Watch D / D2 / D3, Ultimate, GT 4 / GT 5 Pro, Watch 4 / 5 Pro — бюджетные Huawei Watch Fit, Band, SE и старые GT 1/2/3 помечай is_liquid=false), современных
 экшн-камер (GoPro, Insta360), проекторов, мощных игровых ноутбуков и видеокарт RTX/Radeon.
 
@@ -3300,9 +3371,11 @@ def handle_new_ads(conn, new_ads, first_run, counter, sb=None, prices_data=None,
             phone_state["count"] += 1
 
 
-def run_cycle_bazos(conn, first_run, prices_data, phone_state):
+def run_cycle_bazos(conn, first_run, prices_data, phone_state, keywords=None, categories=True):
     counter = [FIRST_RUN_TEST_COUNT if first_run else 0]
     cats = CATEGORY_URLS[:1] if DRY_RUN else CATEGORY_URLS
+    if not categories:
+        cats = []
 
     for cat in cats:
         try:
@@ -3365,7 +3438,7 @@ def run_cycle_bazos(conn, first_run, prices_data, phone_state):
     if DRY_RUN:
         return
 
-    for kw in _rotated_keywords():
+    for kw in (keywords or [k for k in _rotated_keywords() if k not in PRIORITY_KEYWORDS]):
         try:
             check_time_budget("bazos_search")
         except TimeBudgetExceeded as e:
@@ -3378,6 +3451,7 @@ def run_cycle_bazos(conn, first_run, prices_data, phone_state):
             if r.status_code != 200:
                 continue
             ads, total, tops = parse_category(r.text, "https://www.bazos.cz/")
+            BAZOS_QUERIES_DONE.append(kw)
             if total == 0:
                 continue
         except RateLimited:
@@ -3385,7 +3459,7 @@ def run_cycle_bazos(conn, first_run, prices_data, phone_state):
         except Exception:
             continue
 
-        ads = ads[:10]
+        ads = ads[:PRIORITY_SEARCH_LIMIT if kw in PRIORITY_KEYWORDS else 10]
         before = len(prices_data)
         for a in ads:
             remember_bazos_price(a, prices_data)
@@ -3547,6 +3621,18 @@ def _run_dry_self_tests():
         ("Rokid AI Glasses – chytré AI brýle s displejem", 11000, "rokid|ai glasses|", True),
         ("Rokid Glasses", 8000, "rokid|glasses|", True),
         ("RTX5090 32GB", 170000, "", False),
+        ("PS5 + 2x DualSense", 9000, "playstation|5|", True),
+        ("PlayStation 5 Slim + ovladač", 9000, "playstation|5|slim", True),
+        ("Sony PlayStation 5 + Lego Star Wars", 8000, "playstation|5|", True),
+        ("PS5 + PS Plus", 8000, "playstation|5|", True),
+        ("PS5 ovladač DualSense", 1600, "", False),
+        ("DualSense ovladač pro PS5", 1600, "", False),
+        ("Samsung Galaxy Tab A9+", 4000, "samsung tab|a9+|", True),
+        ("Samsung Galaxy Tab A9", 3000, "samsung tab|a9|", True),
+        ("Samsung Galaxy Tab S9 5G 8/128 GB, grafit + S Pen", 9000, "samsung tab|s9|", True),
+        ("Samsung Galaxy Tab S9 FE", 6000, "samsung tab|s9 fe|", True),
+        ("Samsung Galaxy Tab S10 Ultra", 15000, "samsung tab|s10 ultra|", True),
+        ("Samsung Galaxy Tab S8+", 8000, "samsung tab|s8+|", True),
         ("Dioptrické brýle Ray-Ban Round Metal", 2500, "", False),
         ("Sluneční brýle Ray-Ban Aviator", 2500, "", False),
         ("Ray-Ban polarizované, bez kamery", 2000, "", False),
@@ -3583,6 +3669,15 @@ def _run_dry_self_tests():
     st = _build_stats_from_prices([6500, 7000, 7200, 7500, 249900], "ipad|2018|", {"device": "ipad", "model": "2018", "mods": frozenset(), "storage": "64gb"})
     assert st and st["max"] <= 120000 and st["median"] < 10000, "outlier filter failed: %s" % st
     log("  [DRY-RUN] самопроверка парсера моделей и предфильтра OK")
+
+
+def log_search_summary():
+    for name, done in (("Sbazar phrase", SBAZAR_PHRASES_DONE), ("Bazoš поиск", BAZOS_QUERIES_DONE)):
+        missed = [k for k in SEARCH_KEYWORDS if k not in done]
+        log("Сводка %s: выполнено %d из %d: %s" % (
+            name, len(SEARCH_KEYWORDS) - len(missed), len(SEARCH_KEYWORDS), ", ".join(done) or "—"))
+        if missed:
+            log("  не выполнены: %s" % ", ".join(missed))
 
 
 def _parse_cli_args(argv=None):
@@ -3625,6 +3720,23 @@ def main():
             log("База пуста: первый запуск")
 
         phone_state = {"count": 0}
+        # флаг первого запуска Sbazar фиксируем до приоритетного прохода
+        sbazar_first = not db_has_prefix(conn, "sbazar_")
+
+        if not DRY_RUN:
+            for kw in PRIORITY_KEYWORDS:
+                for name, run in (
+                    ("Bazoš", lambda: run_cycle_bazos(conn, first_run, prices_data, phone_state,
+                                                      keywords=[kw], categories=False)),
+                    ("Sbazar", lambda: SBAZAR_ENABLED and run_cycle_sbazar(
+                        conn, prices_data, phone_state, keywords=[kw], categories=False, first=sbazar_first)),
+                ):
+                    try:
+                        run()
+                    except TimeBudgetExceeded as e:
+                        log("⏱ %s — приоритетный поиск %s прекращён" % (e, name))
+                    except Exception as e:
+                        log("⚠ ошибка приоритетного поиска %s «%s»: %s" % (name, kw, e))
 
         try:
             run_cycle_bazos(conn, first_run, prices_data, phone_state)
@@ -3637,7 +3749,7 @@ def main():
 
         if SBAZAR_ENABLED and not DRY_RUN:
             try:
-                run_cycle_sbazar(conn, prices_data, phone_state)
+                run_cycle_sbazar(conn, prices_data, phone_state, first=sbazar_first)
             except TimeBudgetExceeded as e:
                 log("⏱ %s — Sbazar прекращён" % e)
             except RateLimited as e:
@@ -3679,6 +3791,8 @@ def main():
                 conn.close()
             except Exception:
                 pass
+        if not DRY_RUN:
+            log_search_summary()
         log("Проход завершён за %d с. Ключей статистики: %d" % (
             int(time.time() - RUN_START_TS), len(prices_data or {})))
         flush_run_log()
